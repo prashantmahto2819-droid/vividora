@@ -12,7 +12,6 @@ in review_output — the same "देखें और मंज़ूरी द�
 
 from __future__ import annotations
 
-import inspect
 
 from starlette.requests import Request
 from starlette.routing import Route
@@ -26,17 +25,9 @@ LABEL = "pattern"
 
 
 def _get_pattern(pattern_id: str, user: dict) -> dict | None:
-    """engine/patterns.get_pattern (built in parallel) — called with the workspace when it accepts one."""
+    """engine/patterns.get_pattern(id, user): built-ins, or a pattern of the user's own workspace."""
     from ..engine.patterns import get_pattern
-    try:
-        params = inspect.signature(get_pattern).parameters
-    except (TypeError, ValueError):
-        params = {}
-    if "workspace_id" in params:
-        return get_pattern(pattern_id, workspace_id=user["workspace_id"])
-    if len(params) >= 2:
-        return get_pattern(pattern_id, user["workspace_id"])
-    return get_pattern(pattern_id)
+    return get_pattern(pattern_id, user)
 
 
 def _can_use(pattern: dict, user: dict) -> bool:

@@ -154,6 +154,8 @@ def create_app() -> Starlette:
     api_routes += compress_api.routes  # standalone video compressor
     from .api import themes_api
     api_routes += themes_api.routes  # one-click themes
+    from .api import refpattern_api
+    api_routes += refpattern_api.routes  # reference video → pattern draft (before /patterns/{id} routes)
     from .api import saas_api
     api_routes += saas_api.routes  # plans / usage / Razorpay / admin (inert without SAAS_MODE)
     from .api import templates_api
