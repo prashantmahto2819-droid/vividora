@@ -646,6 +646,10 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
                                 max_len=float(o.get("max_len", 58)), language=project.get("language", "hi"))
             return {"clips": clips}
 
+        if kind == "ref_pattern":   # reference video → pattern draft (engine/refpattern.py)
+            from ..engine import refpattern
+            return refpattern.run_job(client, job["payload"], tmp, _progress(client, job["id"]))
+
         if kind == "yt_shorts":
             from ..engine import ytshorts
             pl = job["payload"]
@@ -792,7 +796,7 @@ def main() -> None:
     base = os.getenv("API_URL", "http://127.0.0.1:8000")
     token = os.getenv("WORKER_TOKEN", "dev-worker-token")
     name = os.getenv("WORKER_NAME", f"cpu@{socket.gethostname()}")
-    kinds = ["prepare", "autocut", "render", "shorts_plan", "publish", "montage", "montage_plan", "compress", "explainer", "char3d", "storyboard3d", "yt_shorts"]
+    kinds = ["prepare", "autocut", "render", "shorts_plan", "publish", "montage", "montage_plan", "compress", "explainer", "char3d", "storyboard3d", "yt_shorts", "ref_pattern"]
     try:
         if not os.getenv("VIVIDORA_MATTE_MOCK"):
             import onnxruntime  # noqa: F401

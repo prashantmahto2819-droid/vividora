@@ -730,7 +730,7 @@ def fail_job(c, job: dict, error: str) -> None:
     pid = job["project_id"]
     db.update(c, "jobs", job["id"], {"status": "failed", "error": error[:4000],
                                      "finished_at": db.now()})
-    if job["kind"] in ("compress", "yt_shorts"):
+    if job["kind"] in ("compress", "yt_shorts", "ref_pattern"):
         return  # a tool job: the page shows the error, the hidden tools project stays as is
     if job["kind"] == "matte_lib" and not ((db.get("projects", pid) or {}).get("meta") or {}).get("render_after_matte"):
         # a library clip's cutout is a side job unless a render is waiting for it

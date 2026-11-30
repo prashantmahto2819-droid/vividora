@@ -92,7 +92,8 @@ def analyze(path: Path) -> dict:
                "transition": "x_dissolve" if pace == "slow" else "flash" if pace == "fast" else "dip",
                "zoom": motion < 0.12 and avg_shot > 2.5,
                "captions": "unknown — OCR नहीं है, text style नहीं पढ़ी गई"}
-    return {"measured": measured, "guessed": guessed, "theme": build_theme(measured, guessed)}
+    return {"measured": measured, "guessed": guessed, "theme": build_theme(measured, guessed),
+            "cut_times": [c["t"] for c in cuts], "music_raw": music}
 
 
 def build_theme(m: dict, g: dict) -> dict:

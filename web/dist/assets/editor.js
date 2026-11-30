@@ -2841,6 +2841,7 @@ function refAnalyzerHtml() {
   const row = (k, v, tag) => `<div class="ikv"><span>${k}</span><b>${v ?? "—"}</b><span class="tag ${tag === "measured" ? "manual" : "filler"}" title="${tag === "measured" ? "file से मापा" : "अनुमान"}">${tag === "measured" ? "मापा" : "अनुमान"}</span></div>`;
   return `<div class="box" id="refan"><div class="row between"><b>🔍 Theme Analyzer</b><span class="small muted">reference video → उसके जैसी settings</span></div>
     <p class="small muted">सिर्फ़ numbers लिए जाते हैं (cut की रफ़्तार, रंग, motion, music का tempo) — video का कुछ copy नहीं होता। Captions/text style नहीं पढ़ी जाती (OCR नहीं है)।</p>
+    <p class="small" style="margin:.2rem 0 .4rem"><a href="#/ref-pattern${R.src ? "?library=" + esc(R.src) : ""}">🎞 Video से पूरा Pattern बनाएँ (ढाँचा, captions, callouts, AI से) →</a></p>
     <div class="irow"><select id="refan-src" style="flex:1"><option value="">इस project की video</option>${vids.map((v) => `<option value="${v.id}" ${R.src === v.id ? "selected" : ""}>library: ${esc(v.name)}</option>`).join("")}</select>
       <button class="btn small primary" id="refan-go" ${R.busy || !E.canEdit ? "disabled" : ""}>${R.busy ? "देख रहे…" : "जाँचें"}</button></div>
     ${m ? `<div style="margin-top:.4rem">${row("cuts / minute", m.cuts_per_minute, "measured")}${row("औसत shot", m.avg_shot + " s", "measured")}${row("motion", Math.round((m.motion || 0) * 100) + "%", "measured")}
