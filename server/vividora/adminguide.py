@@ -76,6 +76,24 @@ HELP: dict[str, list[tuple[str, str]]] = {
     "RUNPOD_WHISPER_ENDPOINT": [("भरा हो", "“Transcript कहाँ बने” में RunPod चुनने पर यही endpoint इस्तेमाल होता है (RunPod → Serverless → Faster Whisper, Min workers = 0)"), ("खाली", "RunPod transcript नहीं चल सकता")],
 }
 
+# .env switches with more than one state (not in API & Keys) — render engines + the pattern pipeline.
+# Shown in docs/admin-guide.md section 3 under the table; set them in the server's .env, then restart api + worker.
+SERVER_HELP: dict[str, list[tuple[str, str]]] = {
+    "RENDER_SERVICE_URL": [("भरा हो (default http://render:4100)", "Scene JSON वाली videos (AI reels, kinetic text, pattern videos) render sidecar में Revideo से बनती हैं — सारे 8 scene types, chart भी"),
+                           ("खाली हो / sidecar बंद", "chart छोड़कर बाकी scenes FFmpeg से बनते हैं (थोड़े सादे animation); chart वाली video पर साफ़ error — pattern video में chart अपने-आप callout बन जाता है")],
+    "RENDER_SERVICE_TOKEN": [("भरा हो", "sidecar सिर्फ़ उसी token वाले jobs लेता है — api, worker और render तीनों में एक जैसा रखें"),
+                             ("खाली हो", "docker network के अंदर कोई भी job भेज सकता है (बाहर port खुला नहीं है, इसलिए आम तौर पर ठीक)")],
+    "RENDER_ENGINE_DEFAULT": [("revideo", "default — MIT licence, सबके लिए"), ("ffmpeg", "sidecar के बिना हमेशा FFmpeg (तेज़, सादा, chart नहीं)"),
+                              ("auto", "sidecar मिले तो Revideo, वरना FFmpeg")],
+    "RENDER_FALLBACK_FFMPEG": [("1 (default)", "sidecar न मिले तो FFmpeg से बन जाती है, job fail नहीं होता"), ("0", "sidecar न मिले तो job fail — साफ़ पता चलता है कि sidecar बंद है")],
+    "REMOTION_ENABLED": [("1", "सिर्फ़ server का owner (पहले workspace का admin, dashboard login) Remotion चुन सकता है। Licence: 4+ लोगों की company को Remotion Company License चाहिए — बिना licence सिर्फ़ owner के personal channel के लिए"),
+                         ("0 (default)", "Remotion किसी के लिए नहीं; सब Revideo (MIT) से। जिस pattern में Remotion लिखा हो वह भी Revideo से बनता है (चेतावनी के साथ)")],
+    "WITH_REMOTION": [("1", "render image में Remotion install होता है (rebuild: docker compose --profile render up -d --build)"), ("0 (default)", "Remotion install नहीं — image छोटी")],
+    "RENDER_CONCURRENCY": [("1 (default)", "एक बार में एक render (Chrome भारी है)"), ("2+", "ज़्यादा एक साथ, पर हर एक धीमा और RAM ज़्यादा")],
+    "SYSGUARD_MAX_HEAVY": [("जैसे 3 (default)", "एक साथ ज़्यादा से ज़्यादा 3 भारी काम (render, pattern video, montage, dub …) — बाकी queue में इंतज़ार करते हैं, छोटे काम नहीं रुकते"),
+                           ("कम करें (1–2)", "server हल्का रहता है, पर pattern videos एक-एक करके बनती हैं")],
+}
+
 # job → where it can run. `need` = key, `switch` = what to set, `cost` = estimate
 TASKS: list[dict] = [
     {"task": "Transcript (बोली हुई बात → शब्द)", "options": [
@@ -110,6 +128,15 @@ TASKS: list[dict] = [
         {"where": "Gemini (clip खोलकर देखता है)", "need": "Gemini key", "switch": "—", "cost": "मुफ़्त सीमा के अंदर"},
         {"where": "यह server — OpenCLIP", "need": "server WITH_OPENCLIP=1 से बना हो", "switch": "Clips को तस्वीर देखकर मिलाना = चालू", "cost": "मुफ़्त"},
         {"where": "सिर्फ़ शब्द / नाम", "need": "—", "switch": "—", "cost": "मुफ़्त"}]},
+    {"task": "Scene JSON render (AI reel / kinetic text)", "options": [
+        {"where": "render sidecar — Revideo (MIT, default)", "need": "docker compose --profile render", "switch": "RENDER_ENGINE_DEFAULT (.env)", "cost": "मुफ़्त — server का CPU (25 s की 1080×1920 reel ≈ 1–3 मिनट, अंदाज़ा)"},
+        {"where": "worker में FFmpeg (sidecar बंद हो तो अपने-आप)", "need": "—", "switch": "RENDER_FALLBACK_FFMPEG=1 (.env, default)", "cost": "मुफ़्त (सादे animation, chart नहीं)"},
+        {"where": "Remotion (सिर्फ़ owner)", "need": "WITH_REMOTION=1 + REMOTION_ENABLED=1 (.env)", "switch": "pattern / engine में “remotion”", "cost": "4+ लोगों की company: Remotion Company License"}]},
+    {"task": "Pattern से पूरी video (topic → script → आवाज़ → render → मंज़ूरी)", "options": [
+        {"where": "AI chain (IOCP → Gemini → Claude → Ollama)", "need": "कोई एक AI", "switch": "IOCP / Gemini / Claude / Ollama चालू", "cost": "1–2 AI calls प्रति video (गलत JSON पर एक बार दोबारा पूछता है)"},
+        {"where": "बिना AI (सादे नियम)", "need": "—", "switch": "—", "cost": "मुफ़्त — topic / script की lines से सीधे scenes"},
+        {"where": "आवाज़: pattern की voice (VoiceStudio / Kokoro / Parler / cloud)", "need": "जो voice चुनी हो उसकी key / service", "switch": "pattern → voice", "cost": "voice-over जैसा (ऊपर देखें)"},
+        {"where": "render: CPU worker, queue में “भारी काम”", "need": "CPU worker चालू", "switch": "SYSGUARD_MAX_HEAVY (.env)", "cost": "मुफ़्त — server का CPU"}]},
     {"task": "Podcast: बोलने वाले पर कैमरा, render, captions, effects", "options": [
         {"where": "यह server", "need": "—", "switch": "—", "cost": "मुफ़्त"}]},
 ]
@@ -138,6 +165,9 @@ CHECKLIST: list[str] = [
     "Silero चालू करें → शोर वाली recording upload करें → Cuts tab देखें; पसंद न आए तो वापस।",
     "RunPod key (ज़रूरत हो तब) → “(RunPod)” आवाज़ से एक हिन्दी line सुनें।",
     "WhisperX / OpenCLIP सबसे आख़िर में, एक-एक करके (docs/whisperx.md, docs/openclip.md)।",
+    "Pattern चलाएँ (topic लिखकर) → project “rendering” में दिखे → कुछ मिनट बाद “देखें और मंज़ूरी दें”; video देखें, Approve दबाएँ। "
+    "AI बंद करके दोबारा — अब भी video बने (सादे नियम), note में चेतावनी हो।",
+    "`docker compose stop render` करके एक pattern video चलाएँ → FFmpeg से बने और note में “FFmpeg से बनाया” लिखा हो; फिर `docker compose --profile render up -d`।",
 ]
 
 
@@ -145,7 +175,9 @@ def data() -> dict:
     from . import provkeys
     rows = [{"env": c["env"], "label": c["label"], "group": provkeys.GROUPS[c["group"]], "kind": "switch" if c.get("choices") else "number" if c.get("number") else "key",
              "states": [{"state": s, "effect": e} for s, e in HELP.get(c["env"], [])]} for c in provkeys.CATALOG]
-    return {"tasks": TASKS, "rows": rows, "server": [{"name": n, "does": d, "note": x} for n, d, x in SERVER_SWITCHES], "checklist": CHECKLIST}
+    server_rows = [{"env": e, "states": [{"state": s, "effect": x} for s, x in st]} for e, st in SERVER_HELP.items()]
+    return {"tasks": TASKS, "rows": rows, "server": [{"name": n, "does": d, "note": x} for n, d, x in SERVER_SWITCHES],
+            "server_rows": server_rows, "checklist": CHECKLIST}
 
 
 def markdown() -> str:
@@ -168,6 +200,9 @@ def markdown() -> str:
     out += ["## 3. Server की फ़ाइल `.env` वाले switch (dashboard में नहीं)", "",
             "बदलने के बाद: `cd /srv/studio/vividora && docker compose --profile tunnel up -d --build`", "", "| line | क्या करता है | ध्यान दें |", "|---|---|---|"]
     out += [f"| `{s['name']}` | {s['does']} | {s['note']} |" for s in d["server"]]
+    out += ["", "### Render engines और भारी काम (`.env`) — क्या करने से क्या होगा", ""]
+    for r in d["server_rows"]:
+        out += [f"**`{r['env']}`**", ""] + [f"- **{s['state']}:** {s['effect']}" for s in r["states"]] + [""]
     out += ["", "## 4. पहली बार जाँचने का क्रम", ""] + [f"{i}. {c}" for i, c in enumerate(d["checklist"], 1)] + [""]
     return "\n".join(out)
 

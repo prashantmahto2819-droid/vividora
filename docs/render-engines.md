@@ -107,8 +107,9 @@ LLM / editor ─► scene JSON ─► scenejson.prepare() ─► renderers.choos
 
 ## Admin guide entries (to add)
 
-> ये entries `server/vividora/adminguide.py` के `HELP` में जोड़नी हैं (वह file अभी दूसरी branch में बदल रही है), फिर
-> `python -m vividora.adminguide` से `docs/admin-guide.md` दोबारा बनाएँ.
+> ✅ जोड़ दी गईं: `server/vividora/adminguide.py` के `SERVER_HELP` में (ये `.env` के switch हैं, API & Keys के नहीं —
+> `HELP` में सिर्फ़ API & Keys वाली rows आती हैं) और “कौन सा काम कहाँ चलता है” में “Scene JSON render” वाली line;
+> `docs/admin-guide.md` section 3 में दिखती हैं (`python -m vividora.adminguide` से बनती है).
 
 ```python
 "RENDER_SERVICE_URL": [("भरा हो (default http://render:4100)", "Scene JSON वाली videos (AI reels, kinetic text) render sidecar में Revideo से बनती हैं — सारे 8 scene types, chart भी"),

@@ -162,7 +162,7 @@ def heavy_job_count(c) -> int:
     """Count currently running heavy jobs."""
     row = c.execute(
         "SELECT COUNT(*) FROM jobs WHERE status = 'running' "
-        "AND kind IN ('render', 'montage', 'matte', 'dub', 'transcribe', 'compress')"
+        "AND kind IN ('render', 'montage', 'matte', 'dub', 'transcribe', 'compress', 'pattern_video')"
     ).fetchone()
     return row[0] if row else 0
 
@@ -207,7 +207,7 @@ def system_snapshot() -> dict[str, Any]:
     # heavy breakdown
     heavy_rows = c.execute(
         "SELECT kind, COUNT(*) FROM jobs WHERE status = 'running' "
-        "AND kind IN ('render', 'montage', 'matte', 'dub', 'transcribe', 'compress') "
+        "AND kind IN ('render', 'montage', 'matte', 'dub', 'transcribe', 'compress', 'pattern_video') "
         "GROUP BY kind"
     ).fetchall()
     heavy = {r[0]: r[1] for r in heavy_rows}

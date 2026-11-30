@@ -124,12 +124,17 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS provider_keys (
   env TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);"""
 
 _base: dict[str, str | None] = {}      # what .env / the container gave us, before the dashboard values
+_written: dict[str, str | None] = {}   # what apply() itself last put into os.environ
 
 
 def _remember_base() -> None:
+    """Remember the environment's own value of every variable. A value that changed since apply() last wrote it was
+    set by someone else (a reloaded .env, a second app in the same process, a test) and becomes the new base — so a
+    later apply() never puts back a stale snapshot taken when the process first started."""
     for env in BY_ENV:
-        if env not in _base:
-            _base[env] = os.environ.get(env) or None
+        cur = os.environ.get(env) or None
+        if env not in _base or (env in _written and cur != _written[env]):
+            _base[env] = cur
 
 
 def _stored() -> dict[str, str]:
@@ -148,6 +153,7 @@ def _stored() -> dict[str, str]:
 
 
 def _put(env: str, value: str | None) -> None:
+    _written[env] = value or None
     if value:
         os.environ[env] = value
     else:
