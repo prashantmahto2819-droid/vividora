@@ -34,6 +34,13 @@ export const LESSONS = {
   patterns: { t: "Pattern Library", w: "पूरी वीडियो का नुस्खा — हिस्से, अंदाज़, आवाज़, music एक बार तय करें, हर topic पर दोबारा इस्तेमाल करें।", go: "#/patterns",
     s: ["कोई pattern खोलें (जैसे News Reel, Explainer, Top-5) — रंगीन पट्टी दिखाती है कौन सा हिस्सा कितना लंबा है।", "दाईं ओर “🎬 बनाएँ” में विषय (topic) और ज़रूरी तथ्य / notes लिखें, channel चुनें → “बनाएँ”। Job शुरू होते ही Project का link दिखता है।", "Built-in pattern बदलना हो तो “⧉ copy बनाएँ” — copy में हिस्से जोड़ें / हटाएँ / ऊपर-नीचे करें, scene type, शब्द और सेकंड बदलें, फिर “💾 Save”।", "Brand kit में channel चुनें तो उसका logo, रंग और font हर वीडियो में लगेगा।", "AI के लिए निर्देश (prompt hints) में लिखें कि script कैसी हो — भाषा, लहजा, क्या न लिखें।"],
     tip: ["Render engine: Revideo default है। Remotion सिर्फ़ server के owner के लिए है — 4 या ज़्यादा लोगों की company को उसका Company License चाहिए।", "News / Explainer में सिर्फ़ पक्के तथ्य notes में दें — AI को अंदाज़े से आँकड़े न बनाने दें।"] },
+  calendar: { t: "Content Calendar", w: "तय समय पर अपने-आप videos — एक pattern, topics की queue, आपकी मंज़ूरी के बाद publish।", go: "#/calendar",
+    s: ["“+ नई series” → pattern और channel चुनें, किन दिनों और किस समय (IST) video बने, हर बार कितनी।", "Topics: हर line पर एक topic चिपकाएँ (notes देने हों तो TAB के बाद, या CSV “topic,notes”)। ↑↓ से क्रम बदलें, ⏭ से छोड़ें, ▶ से वही topic अभी बनाएँ।",
+      "💡 Topic ideas: niche लिखकर AI से, या Trend radar से ideas लाएँ → चुनें → queue में जोड़ें। “queue खाली हो तो अपने-आप भरें” चालू करें तो queue कभी खाली नहीं रहती।",
+      "मंज़ूरी के बाद कहाँ जाए: YouTube / Facebook / Instagram चुनें और “channel के posting slots पर” या “तुरंत”।",
+      "समय पर video बनकर History में “👀 मंज़ूरी का इंतज़ार” दिखती है → “देखें और मंज़ूरी दें” → project में Approve। उसके बाद ही post queue में जाती है।"],
+    tip: ["सीमाएँ: दिन में ज़्यादा से ज़्यादा, एक साथ खुली videos, और series का महीने का खर्च — सीमा पूरी हो तो run छूटता है और Log में कारण लिखा होता है।",
+      "Platform Channels → Connections में जुड़ा न हो तो उस platform की post नहीं बनती (History में लिखा आता है)।"] },
   voicestudio: { t: "Voice Studio (TTS)", w: "Text लिखें → आवाज़ की फ़ाइल।", go: "#/voicestudio",
     s: ["Text लिखें और भाषा चुनें।", "“आवाज़ कहाँ से बने” चुनें: VoiceStudio (अपने server पर, मुफ़्त पर CPU पर धीमा), या fal.ai / RunPod / Kokoro की कोई आवाज़ (तेज़)।", "VoiceStudio में हिंदी के लिए Model “omnivoice” रखें — kittentts जैसे model सिर्फ़ English बोलते हैं, गलत जोड़ी पर page तुरंत बता देता है।", "“आवाज़ बनाएँ” → सुनें → Library → Voice-over में अपने-आप रखी जाती है; download भी कर सकते हैं।"],
     tip: ["पहली बार कोई VoiceStudio model चलाने पर वह खुलने में 1–3 मिनट लेता है; उसके बाद तेज़ होता है।", "90 सेकंड से ज़्यादा लगे तो ऊपर से दूसरी आवाज़ चुनकर दोबारा बनाएँ।"] },
@@ -124,7 +131,7 @@ export function closeLesson() { const d = document.getElementById("lrn-drawer");
 // the "सीखें" page: every lesson, grouped, with a search box
 const GROUPS = [["शुरुआत", ["home", "projects", "editor"]], ["वीडियो बनाना", ["record", "new", "edit", "montage", "yt-shorts", "documentary", "compress"]],
   ["Editor के tabs", ["tab:cuts", "tab:captions", "tab:audio", "tab:text", "tab:media", "tab:effects", "tab:transitions", "tab:color", "tab:stickers", "tab:overlay", "tab:body", "tab:shorts", "tab:ai", "tab:pro", "tab:studio3d", "tab:refs", "tab:montage"]],
-  ["Design · आवाज़ · 3D", ["thumbs", "templates", "patterns", "voicestudio", "characters", "scenes", "characters3d", "image3d"]],
+  ["Design · आवाज़ · 3D", ["thumbs", "templates", "patterns", "calendar", "voicestudio", "characters", "scenes", "characters3d", "image3d"]],
   ["Channel बढ़ाना", ["plan", "trends", "analytics", "dashboard", "copilot", "publish"]], ["Library और Settings", ["library", "settings", "account", "api", "users", "status"]]];
 export function learnPageHtml() {
   return `<div class="lrn-search"><input id="lrn-q" type="search" placeholder="खोजें: जैसे “captions”, “आवाज़”, “SRT”, “montage”…" autocomplete="off"></div>

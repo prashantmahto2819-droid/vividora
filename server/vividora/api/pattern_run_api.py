@@ -90,34 +90,45 @@ def build_payload(c, project: dict, pattern: dict, user: dict, data: dict, engin
                      **({"_api_key": user["_api_key"]} if user.get("_api_key") else {})}}
 
 
-@require("editor")
-async def run(request: Request, user: dict):
-    data = await body(request)
-    topic = str(data.get("topic") or "").strip()
+def start_run(user: dict, pattern_id: str, topic: str, *, notes: str | None = None, script: str | None = None,
+              channel_id: str | None = None, engine_override: str | None = None, assets: list | None = None,
+              meta: dict | None = None) -> dict:
+    """Start one pattern video (the route below and the content calendar both call this). Raises ApiError.
+    → {job_id, project_id, engine, warnings}. `meta` is merged into the project's meta (e.g. {"calendar": {...}})."""
+    topic = str(topic or "").strip()
     if not topic:
         raise ApiError(422, "topic लिखें")
     try:
-        pattern = _get_pattern(request.path_params["pattern_id"], user)
+        pattern = _get_pattern(pattern_id, user)
     except LookupError:
         pattern = None
     if not pattern or not _can_use(pattern, user):
         raise ApiError(404, "pattern नहीं मिला")
-    engine, warnings = _engine(pattern, data.get("engine_override"), user)
-    channel_id = data.get("channel_id") or pattern.get("brand_kit") or None
+    engine, warnings = _engine(pattern, engine_override, user)
+    channel_id = channel_id or pattern.get("brand_kit") or None
+    data = {"topic": topic, "notes": notes, "script": script, "assets": assets or []}
     from .projects import new_project_row
     with db.tx() as c:
         p = new_project_row(user, {"title": topic[:200], "language": pattern.get("language") or "hi", "kind": "pattern",
                                    "channel_id": channel_id})
         p["status"], p["status_note"] = "rendering", f"pattern «{pattern.get('name') or pattern.get('id')}» से video बन रही है"
-        p["meta"] = {"pattern_run": {"pattern_id": pattern.get("id"), "pattern_name": pattern.get("name"), "topic": topic,
-                                     "stage": "queued", "engine": engine, "warnings": warnings}}
+        p["meta"] = {**(meta or {}), "pattern_run": {"pattern_id": pattern.get("id"), "pattern_name": pattern.get("name"), "topic": topic,
+                                                     "stage": "queued", "engine": engine, "warnings": warnings}}
         db.insert(c, "projects", p)
         payload = build_payload(c, p, pattern, user, data, engine)
         payload["warnings"] = warnings
         job = queue.enqueue(c, p["id"], KIND, payload)
         service.log(c, user["workspace_id"], "pattern.run", user_id=user["id"], project_id=p["id"],
-                    detail={"pattern_id": pattern.get("id"), "topic": topic[:120]})
-    return ok({"job_id": job["id"], "project_id": p["id"], "engine": engine or "default", "warnings": warnings}, 202)
+                    detail={"pattern_id": pattern.get("id"), "topic": topic[:120], **({"via": "calendar"} if meta and meta.get("calendar") else {})})
+    return {"job_id": job["id"], "project_id": p["id"], "engine": engine or "default", "warnings": warnings}
+
+
+@require("editor")
+async def run(request: Request, user: dict):
+    data = await body(request)
+    out = start_run(user, request.path_params["pattern_id"], data.get("topic"), notes=data.get("notes"), script=data.get("script"),
+                    channel_id=data.get("channel_id"), engine_override=data.get("engine_override"), assets=data.get("assets"))
+    return ok(out, 202)
 
 
 @require("viewer")

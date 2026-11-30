@@ -86,6 +86,17 @@
 | आवाज़: pattern की voice (VoiceStudio / Kokoro / Parler / cloud) | जो voice चुनी हो उसकी key / service | pattern → voice | voice-over जैसा (ऊपर देखें) |
 | render: CPU worker, queue में “भारी काम” | CPU worker चालू | SYSGUARD_MAX_HEAVY (.env) | मुफ़्त — server का CPU |
 
+### Content Calendar (series: pattern + समय + topics की queue → अपने-आप videos → मंज़ूरी → publish)
+
+| कहाँ | क्या चाहिए | कौन सा switch / कहाँ चुनें | दाम |
+|---|---|---|---|
+| यह server — हर मिनट का scheduler (IST default) | कोई pattern + CPU worker चालू | CALENDAR_ENABLED (.env) | हर video = एक pattern run (ऊपर देखें) |
+| topics: अपनी queue (लिखें / कई lines / CSV चिपकाएँ) | — | series → Topics कहाँ से | मुफ़्त |
+| topics: Trend radar के ideas / trends | channel का radar चालू (Trends page) | series → auto-refill | मुफ़्त (radar अपना काम रोज़ करता है) |
+| topics: AI ideas (niche लिखकर) | कोई एक AI (IOCP / Gemini / Claude / Ollama) | series → niche + auto-refill | 1 AI call प्रति refill / “💡 ideas” |
+| publish: YouTube / Facebook / Instagram (मंज़ूरी के बाद) | Channels → Connections में platform जुड़ा हो | series → Platforms + समय (channel slots / तुरंत) | मुफ़्त (platform की API) |
+| रोक: हर दिन की सीमा, खुली videos, खर्च | — | series → सीमाएँ, SPEND_CAP_USD, CALENDAR_MAX_OPEN_PER_USER (.env) | सीमा पूरी हो तो run छूटता है — कारण series के log में |
+
 ### Podcast: बोलने वाले पर कैमरा, render, captions, effects
 
 | कहाँ | क्या चाहिए | कौन सा switch / कहाँ चुनें | दाम |
@@ -361,6 +372,16 @@
 - **जैसे 3 (default):** एक साथ ज़्यादा से ज़्यादा 3 भारी काम (render, pattern video, montage, dub …) — बाकी queue में इंतज़ार करते हैं, छोटे काम नहीं रुकते
 - **कम करें (1–2):** server हल्का रहता है, पर pattern videos एक-एक करके बनती हैं
 
+**`CALENDAR_ENABLED`**
+
+- **1 (default):** Content Calendar हर मिनट देखता है: जिस series का समय आया उसकी अगली topics से pattern video बनना शुरू; मंज़ूर हुई video series के platform plan से publish queue में (मंज़ूरी के बिना कभी नहीं)
+- **0:** समय पर अपने-आप कुछ शुरू नहीं होता (series और queue बनी रहती हैं, “▶ अभी चलाएँ” चलता है); मंज़ूर videos का publish plan फिर भी बनता है
+
+**`CALENDAR_MAX_OPEN_PER_USER`**
+
+- **जैसे 5 (default):** एक व्यक्ति की ज़्यादा से ज़्यादा 5 pattern videos queue में / बनती हुई — उससे ऊपर calendar का run छूटता है और series के log में कारण लिखा जाता है
+- **कम करें (1–2):** एक की वजह से बाकी लोगों की videos नहीं रुकतीं; series की अपनी सीमाएँ (हर दिन, खुली videos, खर्च) अलग से लागू
+
 
 ## 4. पहली बार जाँचने का क्रम
 
@@ -376,4 +397,6 @@
 10. RunPod key (ज़रूरत हो तब) → “(RunPod)” आवाज़ से एक हिन्दी line सुनें।
 11. WhisperX / OpenCLIP सबसे आख़िर में, एक-एक करके (docs/whisperx.md, docs/openclip.md)।
 12. Pattern चलाएँ (topic लिखकर) → project “rendering” में दिखे → कुछ मिनट बाद “देखें और मंज़ूरी दें”; video देखें, Approve दबाएँ। AI बंद करके दोबारा — अब भी video बने (सादे नियम), note में चेतावनी हो।
-13. `docker compose stop render` करके एक pattern video चलाएँ → FFmpeg से बने और note में “FFmpeg से बनाया” लिखा हो; फिर `docker compose --profile render up -d`।
+13. Content Calendar में series बनाएँ (pattern, आज से 5 मिनट बाद का समय, 2 topics चिपकाएँ) → समय पर project “rendering” में दिखे; बनने पर History में “मंज़ूरी का इंतज़ार” → project खोलकर Approve → History में “मंज़ूर” और Publish calendar में post का समय दिखे।
+14. Series की “महीने का खर्च” सीमा $0 रखें और “▶ अभी चलाएँ” दबाएँ → run न चले और log में खर्च वाला कारण लिखा हो; सीमा वापस हटाएँ।
+15. `docker compose stop render` करके एक pattern video चलाएँ → FFmpeg से बने और note में “FFmpeg से बनाया” लिखा हो; फिर `docker compose --profile render up -d`।

@@ -92,6 +92,13 @@ SERVER_HELP: dict[str, list[tuple[str, str]]] = {
     "RENDER_CONCURRENCY": [("1 (default)", "एक बार में एक render (Chrome भारी है)"), ("2+", "ज़्यादा एक साथ, पर हर एक धीमा और RAM ज़्यादा")],
     "SYSGUARD_MAX_HEAVY": [("जैसे 3 (default)", "एक साथ ज़्यादा से ज़्यादा 3 भारी काम (render, pattern video, montage, dub …) — बाकी queue में इंतज़ार करते हैं, छोटे काम नहीं रुकते"),
                            ("कम करें (1–2)", "server हल्का रहता है, पर pattern videos एक-एक करके बनती हैं")],
+    "CALENDAR_ENABLED": [("1 (default)", "Content Calendar हर मिनट देखता है: जिस series का समय आया उसकी अगली topics से pattern video बनना शुरू; "
+                                         "मंज़ूर हुई video series के platform plan से publish queue में (मंज़ूरी के बिना कभी नहीं)"),
+                         ("0", "समय पर अपने-आप कुछ शुरू नहीं होता (series और queue बनी रहती हैं, “▶ अभी चलाएँ” चलता है); "
+                               "मंज़ूर videos का publish plan फिर भी बनता है")],
+    "CALENDAR_MAX_OPEN_PER_USER": [("जैसे 5 (default)", "एक व्यक्ति की ज़्यादा से ज़्यादा 5 pattern videos queue में / बनती हुई — उससे ऊपर calendar का run "
+                                                       "छूटता है और series के log में कारण लिखा जाता है"),
+                                   ("कम करें (1–2)", "एक की वजह से बाकी लोगों की videos नहीं रुकतीं; series की अपनी सीमाएँ (हर दिन, खुली videos, खर्च) अलग से लागू")],
 }
 
 # job → where it can run. `need` = key, `switch` = what to set, `cost` = estimate
@@ -137,6 +144,13 @@ TASKS: list[dict] = [
         {"where": "बिना AI (सादे नियम)", "need": "—", "switch": "—", "cost": "मुफ़्त — topic / script की lines से सीधे scenes"},
         {"where": "आवाज़: pattern की voice (VoiceStudio / Kokoro / Parler / cloud)", "need": "जो voice चुनी हो उसकी key / service", "switch": "pattern → voice", "cost": "voice-over जैसा (ऊपर देखें)"},
         {"where": "render: CPU worker, queue में “भारी काम”", "need": "CPU worker चालू", "switch": "SYSGUARD_MAX_HEAVY (.env)", "cost": "मुफ़्त — server का CPU"}]},
+    {"task": "Content Calendar (series: pattern + समय + topics की queue → अपने-आप videos → मंज़ूरी → publish)", "options": [
+        {"where": "यह server — हर मिनट का scheduler (IST default)", "need": "कोई pattern + CPU worker चालू", "switch": "CALENDAR_ENABLED (.env)", "cost": "हर video = एक pattern run (ऊपर देखें)"},
+        {"where": "topics: अपनी queue (लिखें / कई lines / CSV चिपकाएँ)", "need": "—", "switch": "series → Topics कहाँ से", "cost": "मुफ़्त"},
+        {"where": "topics: Trend radar के ideas / trends", "need": "channel का radar चालू (Trends page)", "switch": "series → auto-refill", "cost": "मुफ़्त (radar अपना काम रोज़ करता है)"},
+        {"where": "topics: AI ideas (niche लिखकर)", "need": "कोई एक AI (IOCP / Gemini / Claude / Ollama)", "switch": "series → niche + auto-refill", "cost": "1 AI call प्रति refill / “💡 ideas”"},
+        {"where": "publish: YouTube / Facebook / Instagram (मंज़ूरी के बाद)", "need": "Channels → Connections में platform जुड़ा हो", "switch": "series → Platforms + समय (channel slots / तुरंत)", "cost": "मुफ़्त (platform की API)"},
+        {"where": "रोक: हर दिन की सीमा, खुली videos, खर्च", "need": "—", "switch": "series → सीमाएँ, SPEND_CAP_USD, CALENDAR_MAX_OPEN_PER_USER (.env)", "cost": "सीमा पूरी हो तो run छूटता है — कारण series के log में"}]},
     {"task": "Podcast: बोलने वाले पर कैमरा, render, captions, effects", "options": [
         {"where": "यह server", "need": "—", "switch": "—", "cost": "मुफ़्त"}]},
 ]
@@ -167,6 +181,9 @@ CHECKLIST: list[str] = [
     "WhisperX / OpenCLIP सबसे आख़िर में, एक-एक करके (docs/whisperx.md, docs/openclip.md)।",
     "Pattern चलाएँ (topic लिखकर) → project “rendering” में दिखे → कुछ मिनट बाद “देखें और मंज़ूरी दें”; video देखें, Approve दबाएँ। "
     "AI बंद करके दोबारा — अब भी video बने (सादे नियम), note में चेतावनी हो।",
+    "Content Calendar में series बनाएँ (pattern, आज से 5 मिनट बाद का समय, 2 topics चिपकाएँ) → समय पर project “rendering” में दिखे; "
+    "बनने पर History में “मंज़ूरी का इंतज़ार” → project खोलकर Approve → History में “मंज़ूर” और Publish calendar में post का समय दिखे।",
+    "Series की “महीने का खर्च” सीमा $0 रखें और “▶ अभी चलाएँ” दबाएँ → run न चले और log में खर्च वाला कारण लिखा हो; सीमा वापस हटाएँ।",
     "`docker compose stop render` करके एक pattern video चलाएँ → FFmpeg से बने और note में “FFmpeg से बनाया” लिखा हो; फिर `docker compose --profile render up -d`।",
 ]
 

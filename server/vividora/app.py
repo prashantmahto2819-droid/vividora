@@ -124,6 +124,21 @@ async def _autopilot_watchdog():
         await asyncio.sleep(60)
 
 
+async def _calendar_loop():
+    """Every minute: the content calendar starts due pattern runs and follows approved videos to publishing
+    (engine/pattern_calendar.tick; CALENDAR_ENABLED=0 stops the starting part)."""
+    import asyncio
+    from starlette.concurrency import run_in_threadpool
+    from .engine import pattern_calendar
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await run_in_threadpool(pattern_calendar.tick)
+        except Exception as e:  # noqa: BLE001
+            log.warning("content calendar: %s", e)
+        await asyncio.sleep(60)
+
+
 def create_app() -> Starlette:
     logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -187,6 +202,8 @@ def create_app() -> Starlette:
     api_routes += teams_api.routes
     from .api import pattern_run_api
     api_routes += pattern_run_api.routes  # topic + pattern → finished video awaiting approval (queue job pattern_video)
+    from .api import pattern_calendar_api
+    api_routes += pattern_calendar_api.routes  # Content Calendar: series of pattern videos on a cadence (approval before publish)
     api_routes += providers_api.routes
     api_routes += keys_api.routes + sfx_api.routes + documentary_api.routes + visuals_api.routes + v1_api.routes  # API keys + public /api/v1 integration API (n8n, Zapier, your own apps)
     routes = [Mount("/api", routes=api_routes), *publish.public_routes]
@@ -286,9 +303,11 @@ def create_app() -> Starlette:
     async def lifespan(app):
         task = asyncio.create_task(_scheduler())
         wd = asyncio.create_task(_autopilot_watchdog())
+        cal = asyncio.create_task(_calendar_loop())
         yield
         task.cancel()
         wd.cancel()
+        cal.cancel()
 
     async def server_error(request: Request, exc: Exception) -> JSONResponse:
         """Catch-all: unhandled exceptions → clean JSON 500, no stack trace leak in production."""

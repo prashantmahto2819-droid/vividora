@@ -398,14 +398,23 @@ async def publish_plan_run(request: Request, user: dict):
         raise ApiError(400, "पहले मंज़ूरी दें")
     data = await body(request)
     items = data.get("items") or (p.get("meta") or {}).get("publish_plan") or []
-    queued = []
+    queued = await run_in_threadpool(queue_plan_items, p, items, user)
+    return ok({"queued": queued})
+
+
+def queue_plan_items(p: dict, items: list[dict], user: dict) -> list[str]:
+    """Queue publish jobs for the selected plan items of an APPROVED project (route above + content calendar).
+    `user` = {id, workspace_id}. Returns the new publication ids. Refuses anything not approved."""
+    if p["status"] != "approved":
+        raise ApiError(400, "पहले मंज़ूरी दें")
+    queued: list[str] = []
     yt = any((db.get("connections", it.get("connection_id") or "") or {}).get("platform") == "youtube" for it in items if it.get("selected", True))
-    thumb_id = await run_in_threadpool(thumbs.publish_thumb_asset_id, p) if yt else None
+    thumb_id = thumbs.publish_thumb_asset_id(p) if yt else None
     yt_extra: dict[int, tuple[dict, str | None]] = {}  # computed outside the write transaction (may read the AI pack)
     for i, it in enumerate(items):
         a0, c0 = db.get("assets", it.get("asset_id") or ""), db.get("connections", it.get("connection_id") or "")
         if it.get("selected", True) and a0 and c0 and c0["platform"] == "youtube" and a0["project_id"] == p["id"]:
-            yt_extra[i] = await run_in_threadpool(youtube_extras, p, a0, it)
+            yt_extra[i] = youtube_extras(p, a0, it)
     with db.tx() as c:
         for i, it in enumerate(items):
             if not it.get("selected", True):
@@ -434,7 +443,7 @@ async def publish_plan_run(request: Request, user: dict):
                 run_after=run_after)
             queued.append(pub["id"])
         service.log(c, user["workspace_id"], "publish.plan", user_id=user["id"], project_id=p["id"], detail={"count": len(queued)})
-    return ok({"queued": queued})
+    return queued
 
 
 @require("editor")
