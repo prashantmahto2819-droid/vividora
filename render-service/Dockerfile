@@ -24,6 +24,8 @@ RUN if [ "$WITH_REMOTION" = "1" ]; then npm install --no-audit --no-fund --inclu
 
 COPY render-service/ ./
 COPY server/fonts/ ./fonts/
+# model3d (3D product explainer): the same three.js build the web app uses, for the headless player page
+COPY web/dist/assets/three.module.min.js web/dist/assets/gltf-loader.js web/dist/assets/bgu.js ./model3d/vendor/
 RUN mkdir -p /usr/local/share/fonts/vividora && cp fonts/*.ttf fonts/*.otf /usr/local/share/fonts/vividora/ 2>/dev/null; fc-cache -f \
     && npm run -s check
 

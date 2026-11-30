@@ -6,7 +6,8 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import path from 'node:path';
 import { prepareScene } from './assets.mjs';
 import { mixAudio } from './audio.mjs';
-import { renderWith } from './engines.mjs';
+import { dryRun, renderWith } from './engines.mjs';
+import { hasModel3d, prerenderModel3d } from './model3d.mjs';
 
 export const OUT_DIR = process.env.OUT_DIR || '/media/scene-renders';
 const JOB_DIR = path.join(OUT_DIR, 'jobs');
@@ -113,11 +114,16 @@ async function runJob(job) {
     if (Date.now() - lastSave > 1500) { lastSave = Date.now(); save(job); }
   };
   try {
-    const scene = job._scene;
+    let scene = job._scene;
+    const has3d = hasModel3d(scene) && !dryRun();
+    if (has3d) {      // model3d → clips drawn with headless three.js first (lib/model3d.mjs)
+      scene = await prerenderModel3d(scene, { workDir: WORK_DIR, jobId: job.id, signal: ac.signal,
+        onProgress: (p, msg) => progress(p * 0.4, msg) });
+    }
     const prepared = await prepareScene(scene, job._base);
     const produced = await renderWith(job.engine, prepared, engineOut, {
       jobId: job.id, signal: ac.signal,
-      onProgress: (p) => progress(p * 0.9, `${job.engine} render`),
+      onProgress: (p) => progress((has3d ? 0.4 : 0) + p * (has3d ? 0.5 : 0.9), `${job.engine} render`),
     });
     if (ac.signal.aborted) throw new Error(job.status === 'cancelled' ? 'cancelled' : `समय सीमा ${JOB_TIMEOUT_S}s पार (timed out)`);
     progress(0.92, 'आवाज़ और music जोड़ रहा हूँ (mixing audio)');
@@ -135,6 +141,9 @@ async function runJob(job) {
     delete job._abort;
     delete job._base;
     if (existsSync(engineOut) && engineOut !== job.output) rmSync(engineOut, { force: true });
+    for (const f of existsSync(WORK_DIR) ? readdirSync(WORK_DIR) : []) {
+      if (f.startsWith(`${job.id}.m3d.`)) rmSync(path.join(WORK_DIR, f), { force: true });
+    }
     save(job);
   }
 }

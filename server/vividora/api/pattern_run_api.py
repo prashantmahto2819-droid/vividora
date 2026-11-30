@@ -81,13 +81,17 @@ def build_payload(c, project: dict, pattern: dict, user: dict, data: dict, engin
         f = _library_file(str(aid), project["workspace_id"])
         if f:
             assets.append(f["path"])
-    return {"pattern": pattern, "topic": str(data.get("topic") or "").strip()[:300], "notes": str(data.get("notes") or "")[:4000],
+    out = {"pattern": pattern, "topic": str(data.get("topic") or "").strip()[:300], "notes": str(data.get("notes") or "")[:4000],
             "script": str(data.get("script") or "")[:8000], "assets": assets,
             "brand": {k: brand[k] for k in ("primary", "highlight", "secondary", "accent", "font", "name", "handle", "watermark_pos")
                       if brand.get(k)},
             "logo": logo, "music": music, "engine": engine, "label": LABEL,
             "user": {"id": user["id"], "role": user.get("role"), "workspace_id": user["workspace_id"],
                      **({"_api_key": user["_api_key"]} if user.get("_api_key") else {})}}
+    if data.get("rig_id"):        # 3D product explainer: the parts rig of a 3d_model (api/product3d_api.py)
+        from .product3d_api import payload_rig
+        out["rig"] = payload_rig(str(data["rig_id"]), project["workspace_id"])
+    return out
 
 
 @require("editor")

@@ -19,7 +19,8 @@ export type Media = { w: number; h: number; dur?: number };
 export type Chart = { kind: 'bar' | 'line'; labels: string[]; values: number[]; unit: string; title?: string };
 export type SceneItem = {
   id: string;
-  type: 'kinetic_text' | 'title_card' | 'image_kenburns' | 'video_clip' | 'callout' | 'chart' | 'lower_third' | 'cta';
+  // model3d never reaches the engines: lib/model3d.mjs turns it into kinetic_text / video_clip over a rendered clip first
+  type: 'kinetic_text' | 'title_card' | 'image_kenburns' | 'video_clip' | 'callout' | 'chart' | 'lower_third' | 'cta' | 'model3d';
   at: number;
   duration: number;
   text?: string;

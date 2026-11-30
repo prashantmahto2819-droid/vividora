@@ -66,6 +66,29 @@
     }
   },
   "$defs": {
+    "vec3": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "shot": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string", "maxLength": 80 },
+        "shot": { "enum": ["orbit", "push_in", "slide", "top_down", "static"], "default": "orbit" },
+        "duration": { "type": "number", "minimum": 0.3, "maximum": 30 },
+        "image": { "$ref": "#/$defs/asset", "description": "Snapshot PNG of this shot from the parts editor (FFmpeg fallback)." },
+        "focus": { "$ref": "#/$defs/vec3" },
+        "extent": { "$ref": "#/$defs/vec3" },
+        "radius": { "type": "number", "minimum": 0 },
+        "at": { "type": "number", "description": "Output only: start inside the scene (s)." },
+        "callout": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "maxLength": 60 },
+            "anchor": { "$ref": "#/$defs/vec3" },
+            "anchor2d": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+            "side": { "enum": ["auto", "left", "right"], "default": "auto" }
+          }
+        }
+      }
+    },
     "color": { "type": "string", "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
     "asset": {
       "type": "string",
@@ -118,7 +141,7 @@
       "required": ["type"],
       "properties": {
         "id": { "type": "string" },
-        "type": { "enum": ["kinetic_text", "title_card", "image_kenburns", "video_clip", "callout", "chart", "lower_third", "cta"] },
+        "type": { "enum": ["kinetic_text", "title_card", "image_kenburns", "video_clip", "callout", "chart", "lower_third", "cta", "model3d"] },
         "duration": { "type": "number", "minimum": 0.1, "description": "Seconds; clamped to 0.5–30 by the normalizer." },
         "text": { "$ref": "#/$defs/text" },
         "sub": { "type": "string", "maxLength": 200 },
@@ -144,10 +167,16 @@
         },
         "button": { "type": "string", "maxLength": 60 },
         "transition": { "enum": ["cut", "fade", "slide"] },
-        "at": { "type": "number", "description": "Output only: absolute start time in seconds." }
+        "at": { "type": "number", "description": "Output only: absolute start time in seconds." },
+        "asset": { "$ref": "#/$defs/asset", "description": "model3d: the 3D model (.glb). Guide: docs/product-3d.md" },
+        "shots": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/shot" }, "description": "model3d: camera shots, played in order; stretched to fill the scene." },
+        "background": { "type": "string", "description": "model3d: studio_dark | industrial | plain | #RRGGBB", "default": "studio_dark" },
+        "lighting": { "enum": ["studio", "soft", "dramatic", "industrial"], "default": "studio" },
+        "frame": { "type": "object", "properties": { "center": { "$ref": "#/$defs/vec3" }, "radius": { "type": "number", "minimum": 0 } }, "description": "model3d: bounding sphere of the whole model (overview shots)." }
       },
       "allOf": [
         { "if": { "properties": { "type": { "enum": ["kinetic_text", "title_card", "callout", "lower_third", "cta"] } } }, "then": { "required": ["text"] } },
+        { "if": { "properties": { "type": { "const": "model3d" } } }, "then": { "required": ["asset", "shots"] } },
         { "if": { "properties": { "type": { "const": "image_kenburns" } } }, "then": { "required": ["image"] } },
         { "if": { "properties": { "type": { "const": "video_clip" } } }, "then": { "required": ["video"] } },
         { "if": { "properties": { "type": { "const": "chart" } } }, "then": { "required": ["chart"] } }

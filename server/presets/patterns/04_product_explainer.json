@@ -1,7 +1,7 @@
 {
   "id": "product_explainer",
   "name": "Product Explainer",
-  "description": "Product दिखाना और समझाना: hook, product की photo/clip पर हर हिस्से (part) के callouts, फ़ायदे, फिर कीमत/CTA। 9:16, लगभग 45 सेकंड। 3D model (.glb) पर घूमता product बाद में जुड़ेगा — अभी photo / video clip इस्तेमाल होते हैं। (Product explainer: hook, part callouts over images / clips, benefits, CTA. 3D model support comes later.)",
+  "description": "Product दिखाना और समझाना: hook, product की photo/clip पर हर हिस्से (part) के callouts, फ़ायदे, फिर कीमत/CTA। 9:16, लगभग 45 सेकंड। 3D model (.glb) का product rig (3D Product editor में parts के नाम) चुनें तो reveal और हर part का 3D shot (orbit / push-in / slide / top-down, leader line + label) अपने-आप बनता है; rig न हो तो photo / video clip। (Product explainer: hook, part callouts, benefits, CTA. With a 3D product rig the reveal and every named part become model3d camera shots — docs/product-3d.md.)",
   "category": "product",
   "engine": "revideo",
   "size": "9:16",

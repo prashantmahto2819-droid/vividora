@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.mjs",
     "dry": "RENDER_DRY_RUN=1 node server.mjs",
-    "check": "node --check server.mjs && node --check lib/jobs.mjs && node --check lib/assets.mjs && node --check lib/audio.mjs && node --check lib/engines.mjs"
+    "check": "node --check server.mjs && node --check lib/jobs.mjs && node --check lib/assets.mjs && node --check lib/audio.mjs && node --check lib/engines.mjs && node --check lib/model3d.mjs && node --check model3d/player.mjs"
   },
   "dependencies": {
     "@revideo/2d": "^0.11.0",

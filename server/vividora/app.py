@@ -178,6 +178,8 @@ def create_app() -> Starlette:
     api_routes += rig_api.routes  # cloud-GPU auto-rigging (UniRig)
     from .api import triposr_api
     api_routes += triposr_api.routes  # TripoSR: image → 3D GLB model (self-hosted, localhost:8090)
+    from .api import product3d_api
+    api_routes += product3d_api.routes  # 3D product explainer: model intake, parts rig, shot snapshots
     from .api import voicestudio_api
     api_routes += voicestudio_api.routes  # VoiceStudio: 41-model TTS (self-hosted, localhost:3900)
     from .api import voiceover_api

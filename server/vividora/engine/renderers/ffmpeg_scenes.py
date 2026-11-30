@@ -1,7 +1,8 @@
 """FFmpeg fallback engine — renders the simple scene types with the server's own FFmpeg + libass path
 (engine/textfx.title_events → captions.build_ass → `ass=…:shaping=complex`), so a scene JSON always renders
 even when the Node sidecar is down. No chart (needs a real canvas). Kinetic text shows each page of words with
-textfx's word-by-word animation; per-word highlight colours are a sidecar-only feature.
+textfx's word-by-word animation; per-word highlight colours are a sidecar-only feature. model3d is drawn from the
+snapshot PNG of each shot (engine/product3d.expand_for_ffmpeg): slow zoom around the part, leader line + label.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from .. import ffmpeg, textfx
+from .. import ffmpeg, scenejson, textfx
 from ..captions import build_ass
 from ..render import FONTS_DIR, fonts_with
 from .base import Engine, ProgressFn, RenderError
@@ -60,7 +61,7 @@ class FFmpegSceneEngine(Engine):
     name = "ffmpeg"
     label = "FFmpeg (fallback)"
     licence = "LGPL/GPL FFmpeg — server पर पहले से (already on the server)"
-    types = ("kinetic_text", "title_card", "image_kenburns", "video_clip", "callout", "lower_third", "cta")
+    types = ("kinetic_text", "title_card", "image_kenburns", "video_clip", "callout", "lower_third", "cta", "model3d")
 
     def __init__(self, media_root: Path | None = None):
         self._media_root = media_root
@@ -161,7 +162,18 @@ class FFmpegSceneEngine(Engine):
                 items.append({**common, "text": sc["button"], "start": at + 0.4, "end": end, "anim_in": "pop",
                               "anim_loop": "pulse", "pos": "free", "x": .5, "y": .60, "size": size * .7, "box": True,
                               "box_color": st["highlight"], "color": colors["bg"], "box_pad": 0.025})
-        elif t in ("image_kenburns", "video_clip") and sc.get("text"):
+        m3d = sc.get("_m3d") or {}
+        co = m3d.get("callout")
+        if co:      # model3d snapshot: the part's label at the end of its leader line
+            items.append({**common, "text": co["text"], "start": at + 0.45, "end": end, "anim_in": "fade", "in_ms": 300,
+                          "pos": "free", "x": co["label_x"], "y": co["label_y"], "align": co["align"],
+                          "size": 0.042 if w < h else 0.036, "color": "#FFFFFF", "box": True, "box_color": "#000000",
+                          "box_alpha": 0.45, "box_pad": 0.012})
+        elif m3d.get("label"):
+            items.append({**common, "text": m3d["label"], "start": at + 0.2, "end": end, "anim_in": "fade", "pos": "free",
+                          "x": .5, "y": .16, "size": 0.05, "color": "#FFFFFF", "box": True, "box_color": st["highlight"],
+                          "box_alpha": 0.0, "box_pad": 0.014})
+        if t in ("image_kenburns", "video_clip") and sc.get("text"):
             items.append({**common, "text": sc["text"], "start": at + 0.2, "end": end, "anim_in": anim, "box": True,
                           "box_color": "#000000", "box_alpha": 0.45, "box_pad": 0.016})
         return items
@@ -185,11 +197,15 @@ class FFmpegSceneEngine(Engine):
             z0, z1 = (1.04, 1.18) if (t != "image_kenburns" or sc.get("zoom", "in") == "in") else (1.18, 1.04)
             if t != "image_kenburns":
                 z0 = z1 = 1.0
+            m3d = sc.get("_m3d") or {}
+            if m3d:
+                z0, z1 = m3d["zoom"]
             last = max(1, frames - 1)
-            z = f"{z0}+({z1 - z0})*on/{last}"
-            pan = sc.get("pan", "none")
-            fx = {"left": f"(iw-iw/zoom)*(1-on/{last})", "right": f"(iw-iw/zoom)*on/{last}"}.get(pan, "(iw-iw/zoom)/2")
-            fy = {"up": f"(ih-ih/zoom)*(1-on/{last})", "down": f"(ih-ih/zoom)*on/{last}"}.get(pan, "(ih-ih/zoom)/2")
+            z = f"{z0}+({z1 - z0:.4f})*on/{last}"
+            pan = m3d.get("pan") if m3d else sc.get("pan", "none")
+            cx, cy = (m3d.get("center") or (0.5, 0.5)) if m3d else (0.5, 0.5)
+            fx = {"left": f"(iw-iw/zoom)*(1-on/{last})", "right": f"(iw-iw/zoom)*on/{last}"}.get(pan, f"(iw-iw/zoom)*{cx}")
+            fy = {"up": f"(ih-ih/zoom)*(1-on/{last})", "down": f"(ih-ih/zoom)*on/{last}"}.get(pan, f"(ih-ih/zoom)*{cy}")
             ch = (f"[{n}:v]scale={2 * w}:{2 * h}:force_original_aspect_ratio=increase,crop={2 * w}:{2 * h},setsar=1,"
                   f"zoompan=z='{z}':x='{fx}':y='{fy}':d={frames}:s={w}x{h}:fps={fps}")
         elif bg.get("gradient") and _has_filter("gradients"):
@@ -201,6 +217,15 @@ class FFmpegSceneEngine(Engine):
             ch = f"color=c={_c(col)}:s={w}x{h}:r={fps}:d={dur:.3f}"
         if bg.get("dim"):
             ch += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@{float(bg['dim']):.2f}:t=fill"
+        co = (sc.get("_m3d") or {}).get("callout")
+        if co:      # dot on the part + leader line (a short vertical leg first when the label had to move up)
+            col = _c(sc["style"]["highlight"])
+            th, dot = co["thick"], co["dot"]
+            en = ":enable='gte(t,0.3)'"
+            ch += f",drawbox=x={co['ax'] - dot // 2}:y={co['ay'] - dot // 2}:w={dot}:h={dot}:color={col}:t=fill:enable='gte(t,0.2)'"
+            if abs(co["ay"] - co["ly"]) > th:
+                ch += f",drawbox=x={co['ax'] - th // 2}:y={min(co['ay'], co['ly'])}:w={th}:h={abs(co['ay'] - co['ly'])}:color={col}:t=fill{en}"
+            ch += f",drawbox=x={min(co['ax'], co['ex'])}:y={co['ly'] - th // 2}:w={max(1, abs(co['ex'] - co['ax']))}:h={th}:color={col}:t=fill{en}"
         if sc.get("transition") in ("fade", "slide") and idx > 0:
             ch += ",fade=t=in:st=0:d=0.3"
         ch += f",trim=duration={dur:.3f},setpts=PTS-STARTPTS,format=yuv420p[v{idx}]"
@@ -209,6 +234,9 @@ class FFmpegSceneEngine(Engine):
     def build(self, doc: dict, out: Path, work: Path) -> tuple[list[str], float]:
         """→ (ffmpeg args after the global ones, total seconds). Split out so tests can look at the graph."""
         self.require_types(doc)
+        if "model3d" in scenejson.types_used(doc):
+            from .. import product3d
+            doc = product3d.expand_for_ffmpeg(doc, lambda ref: product3d.image_size(self.resolve(ref, work)))
         video, audio = doc["video"], doc.get("audio") or {}
         w, h, fps = video["w"], video["h"], video["fps"]
         total = float(video["duration"])
