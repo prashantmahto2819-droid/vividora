@@ -11,6 +11,7 @@ PATTERN CONTRACT (other modules code against it):
      structure:[{role, scene_type, max_words, duration_hint}],
      style:{caption_style, highlight_color, font, transitions, callout_style},
      music:{mood, ducking:bool}, brand_kit: channel_id|null, prompt_hints:str,
+     hook_variants:int 1–3 (optional, default 1 — alternative opening hooks per run, see engine/pattern_pipeline),
      builtin:bool, owner_id, created_at}
 
 Built-ins: server/presets/patterns/*.json (read-only, every workspace sees them). Saved patterns: the `patterns`
@@ -53,7 +54,8 @@ MAX_NAME, MAX_DESC, MAX_HINTS, MAX_ROLE = 80, 600, 2000, 40
 SPEED = (0.5, 2.0)
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 KEYS = ("id", "name", "description", "category", "engine", "size", "target_seconds", "language", "voice", "structure",
-        "style", "music", "brand_kit", "prompt_hints", "builtin", "owner_id", "created_at")
+        "style", "music", "brand_kit", "prompt_hints", "hook_variants", "builtin", "owner_id", "created_at")
+HOOK_VARIANTS = (1, 3)       # optional: how many opening hooks a run writes (1 = just one; 2–3 = pick at approval)
 
 DEFAULT_STYLE = {"caption_style": "hormozi", "highlight_color": "#FFD400", "font": "Mukta", "transitions": "fade",
                  "callout_style": "box"}
@@ -161,6 +163,8 @@ def normalize(p: dict) -> dict:
         out["music"]["ducking"] = out["music"]["ducking"].lower() in ("1", "true", "yes", "on")
     out["brand_kit"] = p.get("brand_kit") or None
     out["prompt_hints"] = str(p.get("prompt_hints") or "")
+    hv = _num(p.get("hook_variants"), 1)
+    out["hook_variants"] = int(hv) if isinstance(hv, (int, float)) and not isinstance(hv, bool) and float(hv).is_integer() else hv
     out["builtin"] = bool(p.get("builtin"))
     return out
 
@@ -252,6 +256,9 @@ def validate_pattern(p: Any) -> tuple[bool, list[str]]:
         e.append("brand_kit: channel id या null (brand_kit must be a channel id)")
     if len(n["prompt_hints"]) > MAX_HINTS:
         e.append(f"prompt_hints: {MAX_HINTS} अक्षर तक (prompt hints too long)")
+    hv = n["hook_variants"]
+    if not isinstance(hv, int) or isinstance(hv, bool) or not HOOK_VARIANTS[0] <= hv <= HOOK_VARIANTS[1]:
+        e.append(f"hook_variants: {HOOK_VARIANTS[0]}–{HOOK_VARIANTS[1]} (how many opening hooks to write)")
     return (not e), e
 
 
@@ -366,6 +373,7 @@ def options() -> dict:
     return {"engines": list(ENGINES), "sizes": list(SIZES), "languages": list(LANGUAGES), "categories": CATEGORIES,
             "scene_types": list(SCENE_TYPES), "caption_styles": list(caption_styles()), "fonts": list(FONTS),
             "transitions": list(TRANSITIONS), "callout_styles": list(CALLOUT_STYLES),
+            "hook_variants": list(range(HOOK_VARIANTS[0], HOOK_VARIANTS[1] + 1)),
             "limits": {"min_seconds": MIN_SECONDS, "max_seconds": MAX_SECONDS, "max_rows": MAX_ROWS,
                        "max_words": scenejson.MAX_WORDS, "min_scene": scenejson.MIN_SCENE, "max_scene": scenejson.MAX_SCENE},
             "default_durations": scenejson.DEFAULT_DUR}

@@ -92,6 +92,8 @@ async def _scheduler():
             await run_in_threadpool(radar_job.tick)
             from . import retention_job  # YouTube retention/CTR cache: daily for recent videos (≥ 6 h apart)
             await run_in_threadpool(retention_job.tick)
+            from .engine import pattern_stats  # pattern videos: YouTube numbers at 24 h / 72 h / 7 d → pattern scores
+            await run_in_threadpool(pattern_stats.tick)
             from . import backup  # one SQLite backup per day (DATA_ROOT/backups, pushed to the archive remote)
             if backup.due():
                 await run_in_threadpool(backup.run)
@@ -187,6 +189,8 @@ def create_app() -> Starlette:
     api_routes += teams_api.routes
     from .api import pattern_run_api
     api_routes += pattern_run_api.routes  # topic + pattern → finished video awaiting approval (queue job pattern_video)
+    from .api import pattern_stats_api
+    api_routes += pattern_stats_api.routes  # reach loop: pattern / hook performance per channel, hook pick at approval
     api_routes += providers_api.routes
     api_routes += keys_api.routes + sfx_api.routes + documentary_api.routes + visuals_api.routes + v1_api.routes  # API keys + public /api/v1 integration API (n8n, Zapier, your own apps)
     routes = [Mount("/api", routes=api_routes), *publish.public_routes]
