@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "video": {
+    "size": "1080x1920",
+    "fps": 30,
+    "brand": {
+      "name": "The Prashant Mahto",
+      "handle": "@theprashantmahto",
+      "logo_pos": "tr",
+      "colors": { "primary": "#FFD400", "secondary": "#E8E8E8", "accent": "#FF3B30", "bg": "#0B0B0F", "text": "#FFFFFF" },
+      "fonts": { "heading": "Mukta", "body": "Hind" }
+    }
+  },
+  "audio": { "music_volume": 0.22, "duck": true, "duck_db": 10, "music_fade_out": 1.5 },
+  "scenes": [
+    {
+      "type": "title_card",
+      "duration": 2.6,
+      "text": "आज की बात",
+      "sub": "सिर्फ़ 25 सेकंड — पूरा देखना",
+      "style": { "anim": "zoom" },
+      "bg": { "gradient": ["#0B0B0F", "#2A1E00"] }
+    },
+    {
+      "type": "kinetic_text",
+      "duration": 4.2,
+      "text": "सपने वो नहीं जो हम सोते हुए देखते हैं",
+      "words": [
+        { "w": "सपने", "t": 0.15, "e": true },
+        { "w": "वो", "t": 0.6 },
+        { "w": "नहीं", "t": 0.95 },
+        { "w": "जो", "t": 1.5 },
+        { "w": "हम", "t": 1.8 },
+        { "w": "सोते", "t": 2.15 },
+        { "w": "हुए", "t": 2.7 },
+        { "w": "देखते", "t": 3.0 },
+        { "w": "हैं", "t": 3.45 }
+      ],
+      "style": { "anim": "pop", "per_page": 3 }
+    },
+    {
+      "type": "kinetic_text",
+      "duration": 4.4,
+      "text": "सपने वो हैं जो हमें सोने नहीं देते",
+      "words": [
+        { "w": "सपने", "t": 0.1, "e": true },
+        { "w": "वो", "t": 0.55 },
+        { "w": "हैं", "t": 0.85 },
+        { "w": "जो", "t": 1.4 },
+        { "w": "हमें", "t": 1.7 },
+        { "w": "सोने", "t": 2.2 },
+        { "w": "नहीं", "t": 2.85, "e": true },
+        { "w": "देते", "t": 3.3 }
+      ],
+      "style": { "anim": "pop", "per_page": 3 },
+      "bg": { "color": "#101018" }
+    },
+    {
+      "type": "callout",
+      "duration": 2.8,
+      "text": "हर दिन 1% बेहतर",
+      "sub": "छोटे कदम, बड़ा बदलाव",
+      "style": { "position": "center", "size": "l" }
+    },
+    {
+      "type": "kinetic_text",
+      "duration": 4.6,
+      "text": "रुकना मना है, थकना मना है, हारना तो बिल्कुल मना है",
+      "style": { "anim": "slide_up", "per_page": 3 },
+      "bg": { "gradient": ["#0B0B0F", "#1A0A0A"] }
+    },
+    {
+      "type": "lower_third",
+      "duration": 3.0,
+      "text": "Prashant Mahto",
+      "sub": "रोज़ एक नई सोच",
+      "style": { "position": "bottom", "align": "left" }
+    },
+    {
+      "type": "cta",
+      "duration": 3.4,
+      "text": "Follow करें",
+      "sub": "ऐसी और बातें रोज़",
+      "button": "Follow",
+      "style": { "anim": "pop" }
+    }
+  ]
+}

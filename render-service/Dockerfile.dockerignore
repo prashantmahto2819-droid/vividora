@@ -1,0 +1,6 @@
+# build context is the repo root (for server/fonts) — send only what the image needs
+*
+!render-service
+!server/fonts
+render-service/node_modules
+render-service/out
