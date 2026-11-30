@@ -219,14 +219,25 @@ def heuristic(pattern: dict, topic: str, *, notes: str = "", script: str = "") -
 
 
 # ---------------------------------------------------------------- step 1: scene JSON
+def _with_rig(doc: dict, nar: list[str], pattern: dict, rig: dict | None, heur: bool) -> tuple[dict, list[str]]:
+    """Product rig given (3D product explainer): model3d slots get the model, shots, callouts, snapshots."""
+    if rig is None:
+        return doc, nar
+    from . import product3d
+    if heur:
+        nar = product3d.heuristic_narration(pattern, rig, nar)
+    return product3d.fill_scenes(doc, pattern, rig, nar), nar
+
+
 def make_scene(pattern: dict, topic: str, *, notes: str = "", script: str = "", assets: list[str] | None = None,
-               ask: Callable | None = None, hint: str = "") -> dict:
-    """→ {doc, narration, source: llm|llm_retry|heuristic, warnings, errors}. `ask` defaults to llm.ask_json."""
+               ask: Callable | None = None, hint: str = "", rig: dict | None = None) -> dict:
+    """→ {doc, narration, source: llm|llm_retry|heuristic, warnings, errors}. `ask` defaults to llm.ask_json.
+    `rig` (engine/product3d, pattern already prepare_pattern-ed) fills the model3d scenes before the check."""
     from . import llm
     warnings: list[str] = []
     if ask is None:
         if not llm.available():
-            doc, nar = heuristic(pattern, topic, notes=notes, script=script)
+            doc, nar = _with_rig(*heuristic(pattern, topic, notes=notes, script=script), pattern, rig, True)
             return {"doc": doc, "narration": nar, "source": "heuristic", "warnings": ["AI नहीं मिला — सादे नियम से scenes बने (no AI configured)"], "errors": []}
         ask = llm.ask_json
     errors: list[str] = []
@@ -252,13 +263,15 @@ def make_scene(pattern: dict, topic: str, *, notes: str = "", script: str = "", 
         if isinstance(ans, dict):
             ans.setdefault("version", 1)
         doc, nar = split_say(ans) if isinstance(ans, dict) else (ans, [])
+        if isinstance(doc, dict) and isinstance(doc.get("scenes"), list):
+            doc, nar = _with_rig(doc, nar, pattern, rig, False)
         errors = check(doc, pattern, nar, assets)
         if not errors:
             doc.setdefault("video", {})["size"] = _size(pattern)
             return {"doc": doc, "narration": nar, "source": "llm_retry" if attempt else "llm", "warnings": warnings, "errors": []}
         previous = ans
         log.info("pattern scene JSON invalid (attempt %d): %s", attempt + 1, errors[:5])
-    doc, nar = heuristic(pattern, topic, notes=notes, script=script)
+    doc, nar = _with_rig(*heuristic(pattern, topic, notes=notes, script=script), pattern, rig, True)
     why = "AI ने सही scene JSON नहीं दिया" if errors else "AI जवाब नहीं दे रहा"
     warnings.append(f"{why} — सादे नियम से scenes बने ({'; '.join(errors[:3])})" if errors else f"{why} — सादे नियम से scenes बने")
     return {"doc": doc, "narration": nar, "source": "heuristic", "warnings": warnings, "errors": errors}
@@ -531,7 +544,7 @@ def apply_timings(doc: dict, narration: list[str], segments: list[dict], idx: li
         else:
             end = float(seg["end"]) + GAP
         sc["duration"] = round(max(scenejson.MIN_SCENE, end - cursor), 3)
-        if sc.get("type") == "kinetic_text":
+        if sc.get("type") in scenejson.WORDS_TYPES:
             emph = _emphasised(narration[i])
             words = []
             for w in (seg.get("words") or [])[:scenejson.MAX_WORDS]:
@@ -654,6 +667,10 @@ def render(doc_shared: dict, doc_local: dict, out: Path, *, engine: str | None, 
             name = renderers.choose(name, user).name
         except renderers.RenderError:
             name = "revideo"
+    if name not in (None, "ffmpeg") and "model3d" in scenejson.types_used(doc_shared) \
+            and "model3d" not in renderers.get(name).types:
+        warnings.append(renderers.MODEL3D_FALLBACK_MSG)
+        name = "ffmpeg"
     if name != "ffmpeg":
         try:
             res = rf(doc_shared, out, user=user, engine=name, on_progress=on_progress, fallback=False)
@@ -669,6 +686,55 @@ def render(doc_shared: dict, doc_local: dict, out: Path, *, engine: str | None, 
     return res
 
 
+# ---------------------------------------------------------------- 3D product explainer (model3d)
+def _rig_local_files(rig: dict, work: Path, fetch_library: Callable | None, warnings: list[str]) -> dict[str, str]:
+    """Worker: local copies of the rig's model + snapshot PNGs → {shared path: local path}."""
+    from . import product3d
+    out: dict[str, str] = {}
+    if not fetch_library:
+        return out
+    files = product3d.rig_files(rig) + ([rig["model"]] if isinstance(rig.get("model"), dict) else [])
+    missing = 0
+    for f in files:
+        if not f.get("id") or not f.get("path"):
+            continue
+        try:
+            local = fetch_library(f["id"], work / "lib" / f"m3d_{f['id'][:8]}{Path(str(f['path'])).suffix}")
+        except Exception as e:  # noqa: BLE001
+            log.warning("rig file %s missing: %s", f.get("id"), e)
+            local = None
+        if local:
+            out[f["path"]] = str(local)
+        else:
+            missing += 1
+    if missing:
+        warnings.append(f"3D model / snapshot की {missing} फ़ाइल नहीं मिली — उन shots में सादा background")
+    return out
+
+
+def _blender_clips(doc_local: dict, doc_shared: dict, total: float | None, work: Path, share: Callable | None,
+                   warnings: list[str], prog: ProgressFn) -> tuple[dict, dict]:
+    """BLENDER_BIN set: Blender renders every model3d scene to a clip; both docs get kinetic_text over the clip."""
+    from . import blender3d
+    if not blender3d.ready():
+        return doc_local, doc_shared
+    try:
+        nl = scenejson.normalize(doc_local, voice_duration=total)
+        clips = blender3d.prerender(nl, work / "m3d", glb_for=lambda a: Path(a) if Path(a).is_file() else None,
+                                    on_progress=lambda f, m: prog(0.6 + 0.02 * f, m))
+        if not clips:
+            return doc_local, doc_shared
+        ns = scenejson.normalize(doc_shared, voice_duration=total)
+        shared = {k: (share(Path(v), "model3d_clip") if share else v) for k, v in clips.items()}
+        return blender3d.swap_clips(nl, clips), blender3d.swap_clips(ns, shared)
+    except Exception as e:  # noqa: BLE001 — Blender trouble: the snapshot fallback still makes the video
+        if type(e).__name__ == "Cancelled":
+            raise
+        log.warning("blender model3d failed: %s", e)
+        warnings.append(f"Blender 3D render नहीं हुआ — snapshots से बनाया ({type(e).__name__}: {str(e)[:140]})")
+        return doc_local, doc_shared
+
+
 # ---------------------------------------------------------------- the whole job
 def produce(payload: dict, work: Path, *, on_progress: ProgressFn | None = None,
             fetch_library: Callable[[str, Path], Path | None] | None = None,
@@ -676,7 +742,7 @@ def produce(payload: dict, work: Path, *, on_progress: ProgressFn | None = None,
             ask: Callable | None = None, build_track: Callable | None = None, align_fn: Callable | None = None,
             render_fn: Callable | None = None) -> dict:
     """payload: {pattern, topic, notes?, script?, assets?[path], brand?{…}, logo?{id, path}, music?{id, path},
-    engine?, user?} → {path (local mp4), scene, narration, transcript, voice (local), source, engine, warnings}.
+    engine?, user?, rig?{product rig + model{id, path}} (3D product explainer, engine/product3d.py)} → {path (local mp4), scene, narration, transcript, voice (local), source, engine, warnings}.
 
     fetch_library(item_id, dest) → local copy of a library file (worker); share(local_path, kind) → its path on the
     shared /media volume (the worker uploads it) — None means: same path for both (API process / tests)."""
@@ -689,6 +755,10 @@ def produce(payload: dict, work: Path, *, on_progress: ProgressFn | None = None,
     topic = str(payload.get("topic") or "").strip()
     assets = [a for a in (payload.get("assets") or []) if isinstance(a, str)]
     warnings: list[str] = list(payload.get("warnings") or [])
+    rig = payload.get("rig") if isinstance(payload.get("rig"), dict) else None
+    if rig is not None or any(isinstance(s, dict) and s.get("scene_type") == "model3d" for s in pattern.get("structure") or []):
+        from . import product3d
+        pattern = product3d.prepare_pattern(pattern, rig)     # one model3d scene per named part (3D explainer)
 
     hint = str(payload.get("reach_hint") or "")
     override = payload.get("scene_override") if isinstance(payload.get("scene_override"), dict) else None
@@ -702,7 +772,7 @@ def produce(payload: dict, work: Path, *, on_progress: ProgressFn | None = None,
     else:
         prog(0.03, "AI से scenes लिखे जा रहे हैं")
         sc = make_scene(pattern, topic, notes=str(payload.get("notes") or ""), script=str(payload.get("script") or ""),
-                        assets=assets, ask=ask, hint=hint)
+                        assets=assets, ask=ask, hint=hint, rig=rig)
         chosen = 0
         n = hook_count(pattern, payload.get("hook_variants_n"))
         if n > 1:
@@ -756,6 +826,7 @@ def produce(payload: dict, work: Path, *, on_progress: ProgressFn | None = None,
         loc[key] = str(local) if local else (item.get("path") if not fetch_library else None)
         if not loc[key]:
             warnings.append(f"{'logo' if key == 'logo' else 'music'} की फ़ाइल नहीं मिली — उसके बिना")
+    m3d_map = _rig_local_files(rig, work, fetch_library, warnings) if rig else {}
     voice_shared = None
     if voice_local is not None:
         voice_shared = share(voice_local, "pattern_voice") if share else str(voice_local)
@@ -768,6 +839,11 @@ def produce(payload: dict, work: Path, *, on_progress: ProgressFn | None = None,
 
     doc_local = build(loc, str(voice_local) if voice_local else None)
     doc_shared = build(shr, voice_shared)
+    if m3d_map:
+        from . import product3d
+        doc_local = product3d.localize(doc_local, m3d_map)
+    if rig and "model3d" in scenejson.types_used(doc_local):
+        doc_local, doc_shared = _blender_clips(doc_local, doc_shared, total, work, share, warnings, prog)
     norm, _w = scenejson.prepare(doc_shared, voice_duration=total)
 
     prog(0.62, "video render हो रही है")

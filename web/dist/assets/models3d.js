@@ -49,7 +49,7 @@ export async function mountModels(el, ctx, opts = {}) {
     let list = [];
     try { list = (await api("GET", "/triposr/models")).models || []; } catch (e) { el.querySelector(".m3-grid").innerHTML = `<p class="small muted">${esc(e.message)}</p>`; return; }
     el.querySelector(".m3-grid").innerHTML = list.length ? list.map((m) => `<div class="m3-card" data-id="${m.id}"><b title="${esc(m.name)}">🧊 ${esc(m.name)}</b><span class="small muted">${(m.size / 1048576).toFixed(1)} MB · ${new Date(m.created_at).toLocaleDateString("hi-IN")}</span>
-      <div class="m3-btns"><button class="btn small" data-act="view">👁 देखें</button>${canEdit && !/rigged/.test(m.tags || "") ? `<button class="btn small" data-act="rig" title="UniRig — cloud GPU पर skeleton + skin weights (पैसे लगते हैं)">🦴 Rig (cloud GPU)</button>` : ""}<button class="btn small primary" data-act="char">🧍 बोलता character</button><a class="btn small quiet" href="${m.url}" download="${esc(m.name)}.glb">⬇</a>${canEdit ? `<button class="btn small quiet" data-act="ren" title="नाम बदलें">✏</button><button class="btn small danger" data-act="del">🗑 हटाएँ</button>` : ""}</div></div>`).join("")
+      <div class="m3-btns"><button class="btn small" data-act="view">👁 देखें</button>${canEdit && !/rigged/.test(m.tags || "") ? `<button class="btn small" data-act="rig" title="UniRig — cloud GPU पर skeleton + skin weights (पैसे लगते हैं)">🦴 Rig (cloud GPU)</button>` : ""}<button class="btn small primary" data-act="char">🧍 बोलता character</button><button class="btn small" data-act="parts" title="हिस्सों के नाम, callout, camera shots → 3D product explainer video">🏷 Parts · 3D video</button><a class="btn small quiet" href="${m.url}" download="${esc(m.name)}.glb">⬇</a>${canEdit ? `<button class="btn small quiet" data-act="ren" title="नाम बदलें">✏</button><button class="btn small danger" data-act="del">🗑 हटाएँ</button>` : ""}</div></div>`).join("")
       : `<p class="small muted">अभी कोई 3D model नहीं — «.glb import» से अपनी फ़ाइल डालें, या «फोटो से बनाएँ» से तस्वीर से बनाएँ।</p>`;
     el.querySelectorAll(".m3-card").forEach((card) => {
       const m = list.find((x) => x.id === card.dataset.id);
@@ -65,21 +65,22 @@ export async function mountModels(el, ctx, opts = {}) {
           tick();
         } catch (e) { toast(e.message); rg.disabled = false; }
       };
+      card.querySelector('[data-act="parts"]').onclick = () => import("./product3d.js").then((P) => P.openEditor(m, ctx)).catch((e) => toast(e.message));
       card.querySelector('[data-act="char"]').onclick = () => { try { sessionStorage.setItem("c3dGlb", m.id); } catch {} location.hash = "#/characters3d"; if (location.hash === "#/characters3d") window.dispatchEvent(new HashChangeEvent("hashchange")); };
       const ren = card.querySelector('[data-act="ren"]'); if (ren) ren.onclick = async () => { const n = prompt("नया नाम", m.name); if (!n || !n.trim()) return; try { await api("PATCH", `/library/${m.id}`, { name: n.trim() }); draw(); } catch (e) { toast(e.message); } };
       const del = card.querySelector('[data-act="del"]'); if (del) del.onclick = async () => { if (!confirm(`«${m.name}» हमेशा के लिए हटाएँ?`)) return; try { await api("DELETE", `/library/${m.id}`); toast("हटा दिया"); draw(); } catch (e) { toast(e.message); } };
     });
     opts.onChange?.(list);
   };
-  el.innerHTML = `<div class="m3-head"><h2 style="margin:0;font-size:1.05rem">🧊 मेरे 3D models (.glb)</h2><span class="row" style="gap:.4rem">${canEdit ? `<label class="btn small" style="cursor:pointer">⬆ .glb import<input type="file" id="m3-file" accept=".glb,model/gltf-binary" hidden></label>` : ""}<a class="btn small quiet" href="#/image3d">🧊 फोटो से बनाएँ</a></span></div><div class="m3-grid"><p class="small muted">लोड हो रहा है…</p></div>`;
+  el.innerHTML = `<div class="m3-head"><h2 style="margin:0;font-size:1.05rem">🧊 मेरे 3D models (.glb)</h2><span class="row" style="gap:.4rem">${canEdit ? `<label class="btn small" style="cursor:pointer">⬆ .glb / .obj / .stl import<input type="file" id="m3-file" accept=".glb,.gltf,.obj,.stl,model/gltf-binary" hidden></label>` : ""}<a class="btn small quiet" href="#/image3d">🧊 फोटो से बनाएँ</a></span></div><div class="m3-grid"><p class="small muted">लोड हो रहा है…</p></div>`;
   const inp = el.querySelector("#m3-file");
   if (inp) inp.onchange = async () => {
     const f = inp.files[0]; inp.value = ""; if (!f) return;
-    if (!/\.glb$/i.test(f.name)) return toast("सिर्फ़ .glb फ़ाइल");
+    if (!/\.(glb|gltf|obj|stl)$/i.test(f.name)) return toast(".glb / .gltf / .obj / .stl फ़ाइल चुनें (CAD: पहले FreeCAD से .glb export करें)");
     toast("import हो रहा है…");
     try {
-      const fd = new FormData(); fd.append("file", f); fd.append("name", f.name.replace(/\.glb$/i, ""));
-      const r = await fetch("/api/triposr/import", { method: "POST", headers: { authorization: "Bearer " + S.token }, body: fd });
+      const fd = new FormData(); fd.append("file", f); fd.append("name", f.name.replace(/\.(glb|gltf|obj|stl)$/i, ""));
+      const r = await fetch("/api/product3d/import", { method: "POST", headers: { authorization: "Bearer " + S.token }, body: fd });
       const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || r.statusText);
       toast("import हो गया ✓"); draw();
     } catch (e) { toast(e.message); }

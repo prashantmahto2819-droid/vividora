@@ -47,6 +47,10 @@ REMOTION_OFF_MSG = (
     "(Remotion is switched off — REMOTION_ENABLED is not 1. It is off by default because of its licence; use Revideo.)")
 
 
+MODEL3D_FALLBACK_MSG = ("3D renderer चालू नहीं (MODEL3D_SIDECAR / BLENDER_BIN) — model3d को parts editor की snapshots से "
+                        "FFmpeg ने बनाया (no 3D renderer: model3d drawn from the editor's snapshots with FFmpeg)")
+
+
 def get(name: str) -> Engine:
     cls = ENGINES.get((name or "").strip().lower())
     if not cls:
@@ -130,7 +134,14 @@ def render_scene(doc: Any, out: str | Path, *, user: dict | None, engine: str | 
     """Parse → validate → normalize → render with the chosen engine. When a sidecar engine is not reachable and
     every scene type is one FFmpeg can draw, the FFmpeg engine takes over (RENDER_FALLBACK_FFMPEG=0 turns it off)."""
     norm, warnings = scenejson.prepare(doc, voice_duration=voice_duration)
-    eng = choose(engine, user, norm)
+    try:
+        eng = choose(engine, user, norm)
+    except UnsupportedScenes:
+        ff = FFmpegSceneEngine()          # model3d without a 3D renderer: the snapshot fallback (docs/product-3d.md)
+        if "model3d" not in scenejson.types_used(norm) or ff.unsupported(norm) or not ff.available()[0]:
+            raise
+        warnings.append(MODEL3D_FALLBACK_MSG)
+        eng = ff
     if eng.name == "revideo" and norm["video"]["fps"] != 30:
         warnings.append(f"video.fps: Revideo project 30 fps पर बनता है, {norm['video']['fps']} नहीं "
                         "(Revideo renders at 30 fps)")

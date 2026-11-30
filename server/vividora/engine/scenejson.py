@@ -17,7 +17,8 @@ import re
 from typing import Any
 
 VERSION = 1
-SCENE_TYPES = ("kinetic_text", "title_card", "image_kenburns", "video_clip", "callout", "chart", "lower_third", "cta")
+SCENE_TYPES = ("kinetic_text", "title_card", "image_kenburns", "video_clip", "callout", "chart", "lower_third", "cta",
+               "model3d")
 TEXT_TYPES = ("kinetic_text", "title_card", "callout", "lower_third", "cta")   # text is required
 SIZES = {"1080x1920": (1080, 1920), "1920x1080": (1920, 1080)}
 SIZE_ALIASES = {"9:16": "1080x1920", "vertical": "1080x1920", "reel": "1080x1920", "short": "1080x1920",
@@ -32,6 +33,11 @@ ZOOMS = ("in", "out")
 PANS = ("none", "left", "right", "up", "down")
 CHART_KINDS = ("bar", "line")
 LOGO_POS = ("tl", "tr", "bl", "br")
+SHOTS = ("orbit", "push_in", "slide", "top_down", "static")      # model3d camera moves (docs/product-3d.md)
+BACKDROPS = ("studio_dark", "industrial", "plain")
+LIGHTINGS = ("studio", "soft", "dramatic", "industrial")
+CALLOUT_SIDES = ("auto", "left", "right")
+MAX_SHOTS = 12
 FONTS = ("Mukta", "Hind", "Baloo2", "Poppins", "NotoSansDevanagari", "Inter", "Lora")   # bundled in server/fonts
 
 MIN_SCENE, MAX_SCENE = 0.5, 30.0
@@ -40,7 +46,7 @@ MAX_SCENES = 60
 MAX_TEXT = 400
 MAX_WORDS = 120
 DEFAULT_DUR = {"kinetic_text": 3.0, "title_card": 2.5, "image_kenburns": 4.0, "video_clip": 4.0, "callout": 3.0,
-               "chart": 4.0, "lower_third": 3.5, "cta": 3.0}
+               "chart": 4.0, "lower_third": 3.5, "cta": 3.0, "model3d": 4.0}
 DEFAULT_COLORS = {"primary": "#FFD400", "secondary": "#FFFFFF", "accent": "#FF3B30", "bg": "#0B0B0F", "text": "#FFFFFF"}
 DEFAULT_FONTS = {"heading": "Mukta", "body": "Hind"}
 
@@ -50,11 +56,15 @@ BRAND_KEYS = {"name", "handle", "logo", "logo_pos", "colors", "fonts"}
 AUDIO_KEYS = {"voice", "voice_volume", "voice_duration", "music", "music_volume", "duck", "duck_db", "music_fade_out",
               "fit_to_voice"}
 SCENE_KEYS = {"id", "type", "duration", "text", "sub", "words", "style", "bg", "image", "zoom", "pan", "video", "start",
-              "mute", "chart", "button", "transition", "at"}
+              "mute", "chart", "button", "transition", "at", "asset", "shots", "background", "lighting", "frame"}
 STYLE_KEYS = {"anim", "position", "size", "color", "highlight", "align", "per_page", "box", "font", "font_px"}
 BG_KEYS = {"color", "gradient", "image", "video", "dim"}
 CHART_KEYS = {"kind", "labels", "values", "unit", "title"}
 WORD_KEYS = {"w", "t", "d", "e", "p"}
+SHOT_KEYS = {"part", "shot", "duration", "callout", "image", "focus", "radius", "extent", "at"}
+CALLOUT_KEYS = {"text", "anchor", "anchor2d", "side"}
+FRAME_KEYS = {"center", "radius"}
+WORDS_TYPES = ("kinetic_text", "model3d")      # scene types that carry word-timed captions
 
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.I)
@@ -283,8 +293,8 @@ def _scene(v: _V, p: str, sc: Any) -> None:
 
     words = sc.get("words")
     if words is not None:
-        if t != "kinetic_text":
-            v.warn(f"{p}.words", "words सिर्फ़ kinetic_text में इस्तेमाल होते हैं", "words are used only by kinetic_text")
+        if t not in WORDS_TYPES:
+            v.warn(f"{p}.words", "words सिर्फ़ kinetic_text / model3d में इस्तेमाल होते हैं", "words are used only by kinetic_text")
         if not isinstance(words, list):
             v.err(f"{p}.words", "list होनी चाहिए", "must be a list")
         elif len(words) > MAX_WORDS:
@@ -360,6 +370,57 @@ def _scene(v: _V, p: str, sc: Any) -> None:
                         v.text(f"{p}.chart.labels[{k}]", lb, required=True, max_len=40)
             v.text(f"{p}.chart.unit", ch.get("unit"), max_len=12)
             v.text(f"{p}.chart.title", ch.get("title"), max_len=120)
+    if t == "model3d":
+        _model3d(v, p, sc)
+
+
+def _vec(v: _V, path: str, x: Any, n: int, lo: float | None = None, hi: float | None = None) -> bool:
+    if x is None:
+        return False
+    if not isinstance(x, list) or len(x) != n:
+        v.err(path, f"{n} संख्याओं की list चाहिए", f"must be a list of {n} numbers")
+        return False
+    return all([v.num(f"{path}[{k}]", c, lo, hi, required=True) for k, c in enumerate(x)])
+
+
+def _model3d(v: _V, p: str, sc: dict) -> None:
+    """model3d: a 3D model (.glb) with camera shots on its parts — docs/product-3d.md."""
+    v.asset(f"{p}.asset", sc.get("asset"), required=True)
+    bgd = sc.get("background")
+    if bgd is not None and not (isinstance(bgd, str) and (bgd in BACKDROPS or _HEX.match(bgd))):
+        v.err(f"{p}.background", f"इनमें से एक या #RRGGBB: {', '.join(BACKDROPS)}", f"must be one of {', '.join(BACKDROPS)} or #RRGGBB")
+    v.enum(f"{p}.lighting", sc.get("lighting"), LIGHTINGS)
+    fr = sc.get("frame")
+    if v.obj(f"{p}.frame", fr):
+        v.unknown(f"{p}.frame", fr, FRAME_KEYS)
+        _vec(v, f"{p}.frame.center", fr.get("center"), 3)
+        v.num(f"{p}.frame.radius", fr.get("radius"), 0)
+    shots = sc.get("shots")
+    if not isinstance(shots, list) or not shots:
+        v.err(f"{p}.shots", "कम से कम एक shot की list ज़रूरी है", "a non-empty list of shots is required")
+        return
+    if len(shots) > MAX_SHOTS:
+        v.err(f"{p}.shots", f"ज़्यादा से ज़्यादा {MAX_SHOTS} shots", f"at most {MAX_SHOTS} shots")
+        return
+    for k, sh in enumerate(shots):
+        sp = f"{p}.shots[{k}]"
+        if not v.obj(sp, sh, required=True):
+            continue
+        v.unknown(sp, sh, SHOT_KEYS)
+        v.text(f"{sp}.part", sh.get("part"), max_len=80)
+        v.enum(f"{sp}.shot", sh.get("shot"), SHOTS)
+        v.num(f"{sp}.duration", sh.get("duration"), 0.3, MAX_SCENE)
+        v.asset(f"{sp}.image", sh.get("image"))
+        _vec(v, f"{sp}.focus", sh.get("focus"), 3)
+        _vec(v, f"{sp}.extent", sh.get("extent"), 3, 0)
+        v.num(f"{sp}.radius", sh.get("radius"), 0)
+        co = sh.get("callout")
+        if v.obj(f"{sp}.callout", co):
+            v.unknown(f"{sp}.callout", co, CALLOUT_KEYS)
+            v.text(f"{sp}.callout.text", co.get("text"), max_len=60)
+            _vec(v, f"{sp}.callout.anchor", co.get("anchor"), 3)
+            _vec(v, f"{sp}.callout.anchor2d", co.get("anchor2d"), 2, 0, 1)
+            v.enum(f"{sp}.callout.side", co.get("side"), CALLOUT_SIDES)
 
 
 def check(doc: Any) -> list[str]:
@@ -450,12 +511,14 @@ def normalize(doc: dict, *, voice_duration: float | None = None) -> dict:
         t = sc["type"]
         sc["id"] = str(sc.get("id") or f"s{i + 1}")
         dur = sc.get("duration")
+        if dur is None and t == "model3d":
+            dur = sum(float(x.get("duration") or DEFAULT_DUR["model3d"]) for x in sc["shots"])
         sc["duration"] = round(_clamp(float(dur if dur is not None else DEFAULT_DUR[t]), MIN_SCENE, MAX_SCENE), 3)
         sc["transition"] = sc.get("transition") or ("cut" if i == 0 else "fade")
         st = sc.get("style") or {}
         heading = t in ("title_card", "cta", "kinetic_text")
         default_size = {"kinetic_text": "l", "title_card": "xl", "cta": "l", "callout": "m", "lower_third": "m",
-                        "chart": "m", "image_kenburns": "m", "video_clip": "m"}[t]
+                        "chart": "m", "image_kenburns": "m", "video_clip": "m", "model3d": "m"}[t]
         size_key = st.get("size") or default_size
         st["size"] = size_key
         st["font_px"] = int(round(FONT_SIZES[size_key] * base))
@@ -464,7 +527,7 @@ def normalize(doc: dict, *, voice_duration: float | None = None) -> dict:
         st["highlight"] = _hex6(st.get("highlight"), colors["primary"])
         st["anim"] = st.get("anim") or ("pop" if t in ("kinetic_text", "cta", "callout") else "fade")
         st["position"] = st.get("position") or {"lower_third": "bottom", "callout": "top", "image_kenburns": "bottom",
-                                                "video_clip": "bottom"}.get(t, "center")
+                                                "video_clip": "bottom", "model3d": "bottom"}.get(t, "center")
         st["align"] = st.get("align") or ("left" if t == "lower_third" else "center")
         st["per_page"] = int(st.get("per_page") or (3 if w < h else 5))
         st["box"] = bool(st.get("box", t in ("callout", "lower_third")))
@@ -490,7 +553,9 @@ def normalize(doc: dict, *, voice_duration: float | None = None) -> dict:
             ch["values"] = [float(x) for x in ch["values"]]
             ch["labels"] = [str(x) for x in (ch.get("labels") or [str(k + 1) for k in range(len(ch["values"]))])]
             ch["unit"] = ch.get("unit") or ""
-        if t == "kinetic_text":
+        if t == "model3d":
+            _norm_model3d(sc, video["bg"])
+        if t == "kinetic_text" or (t == "model3d" and (sc.get("words") or str(sc.get("text") or "").strip())):
             _norm_words(sc)
         else:
             sc.pop("words", None)
@@ -521,7 +586,59 @@ def normalize(doc: dict, *, voice_duration: float | None = None) -> dict:
         kept.append(sc)
     d["scenes"] = kept
     video["duration"] = round(at, 3)
+    for sc in kept:
+        if sc["type"] == "model3d":
+            fit_shots(sc)
     return d
+
+
+def _norm_model3d(sc: dict, bg: str) -> None:
+    b = sc.get("background")
+    sc["background"] = _hex6(b, bg) if isinstance(b, str) and _HEX.match(b) else (b or "studio_dark")
+    sc["lighting"] = sc.get("lighting") or "studio"
+    shots = []
+    for k, sh in enumerate(sc["shots"]):
+        sh = dict(sh)
+        sh["part"] = str(sh.get("part") or f"shot {k + 1}").strip()[:80]
+        sh["shot"] = sh.get("shot") or "orbit"
+        sh["duration"] = float(sh.get("duration") or DEFAULT_DUR["model3d"])
+        co = sh.get("callout")
+        if isinstance(co, dict):
+            co = dict(co)
+            co["text"] = str(co.get("text") or "").strip()
+            co["side"] = co.get("side") or "auto"
+            if co.get("anchor") is not None:
+                co["anchor"] = [float(x) for x in co["anchor"]]
+            if co.get("anchor2d") is not None:
+                co["anchor2d"] = [round(float(x), 4) for x in co["anchor2d"]]
+            sh["callout"] = co
+            if not co["text"] and co.get("anchor") is None and co.get("anchor2d") is None:
+                sh.pop("callout")
+        for key in ("focus", "extent"):
+            if sh.get(key) is not None:
+                sh[key] = [float(x) for x in sh[key]]
+        if sh.get("radius") is not None:
+            sh["radius"] = float(sh["radius"])
+        if not sh.get("image"):
+            sh.pop("image", None)
+        shots.append(sh)
+    sc["shots"] = shots
+
+
+def fit_shots(sc: dict) -> None:
+    """Stretch / squeeze a model3d scene's shots so they fill the scene exactly; sets each shot's `at` (s from the
+    scene start). Called by normalize after the scene durations are final (voice fit, total cap)."""
+    shots = sc.get("shots") or []
+    if not shots:
+        return
+    total = sum(float(x.get("duration") or 0) for x in shots) or float(len(shots))
+    k = sc["duration"] / total
+    at = 0.0
+    for i, sh in enumerate(shots):
+        d = sc["duration"] - at if i == len(shots) - 1 else round(float(sh.get("duration") or 1.0) * k, 3)
+        sh["duration"] = round(max(0.05, d), 3)
+        sh["at"] = round(at, 3)
+        at += sh["duration"]
 
 
 def _norm_words(sc: dict) -> None:
@@ -567,6 +684,8 @@ def assets(doc: dict) -> list[str]:
     for sc in doc.get("scenes") or []:
         bg = sc.get("bg") or {}
         out += [sc.get("image"), sc.get("video"), bg.get("image"), bg.get("video"), (sc.get("style") or {}).get("font")]
+        if sc.get("type") == "model3d":
+            out += [sc.get("asset")] + [x.get("image") for x in sc.get("shots") or [] if isinstance(x, dict)]
     seen, res = set(), []
     for a in out:
         if isinstance(a, str) and a and a not in FONTS and a not in seen:
