@@ -493,6 +493,12 @@ def after_job(c, job: dict, result: dict) -> None:
             except ValueError:
                 pass
 
+    elif kind == "pattern_video":
+        # topic + pattern → finished video: the render of a new project, waiting for approval (api/pattern_run_api.py)
+        from .api import pattern_run_api
+        pattern_run_api.on_done(c, job, result)
+        return
+
     elif kind == "explainer":
         # Character Studio storyboard → a normal project: the backgrounds video is the recording, the
         # dialogue is its transcript (captions work at once), every character a transparent overlay clip

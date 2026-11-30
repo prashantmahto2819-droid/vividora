@@ -1,0 +1,581 @@
+"""Pattern pipeline: topic + pattern → finished video waiting for approval.
+
+    1 scene        LLM (engine/llm.py chain) writes scene JSON v1 following the pattern's structure and limits;
+                   invalid → asked once more with the error list; no AI / still invalid → simple heuristic scenes
+    2 voice        narration of every scene → one TTS track (engine/tts.py, voice from the pattern)
+    3 timings      word times from TTS (or WhisperX via engine/align.py when switched on) → scene durations and
+                   kinetic_text words
+    4 look         pattern style (highlight, font, transitions, caption page size) + the channel's brand kit
+                   (logo, colours, font, handle) + background music picked by mood (API side, themes.pick_music)
+    5 render       renderers.render_scene with the pattern's engine (Remotion only for the owner); sidecar down →
+                   FFmpeg engine in this worker
+The API side (api/pattern_run_api.py) creates the project and queues the `pattern_video` job; the CPU worker runs
+`handle_job` here; service.after_job hands the result to api/pattern_run_api.on_done, which saves the video as the
+project's render and sets status review_output (the same approval state as autopilot / every render).
+
+Pure parts (prompt, validation, heuristic, timings, brand) take plain dicts so tests need no server, no AI, no TTS.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any, Callable
+
+from . import scenejson
+
+log = logging.getLogger("vividora.pattern")
+ProgressFn = Callable[[float, str], None]
+
+MAX_ASK_TOKENS = 4096
+GAP = 0.25                      # silence between two spoken scenes (s)
+PER_PAGE = {"word": 1, "one_word": 1, "hormozi": 2, "bold": 2, "karaoke": 3, "classic": 4, "subtitle": 5}
+CTA_TEXT = {"hi": ("Follow करें", "ऐसी और videos के लिए", "Follow"), "en": ("Follow for more", "New videos every week", "Follow")}
+_EMPH = re.compile(r"\*([^*\s][^*]*?)\*")
+
+# compact contract for the LLM — the full spec is docs/scene-json.md / docs/scene-json.schema.json
+SCHEMA_HINT = """Scene JSON v1 (return ONLY this JSON object, no prose, no markdown fences):
+{"version": 1,
+ "video": {"size": "1080x1920" | "1920x1080"},
+ "scenes": [ {"type": <scene type>, "duration": <seconds 0.5-30>, "text": <on-screen text, max 400 chars>,
+              "sub": <optional second line>, "say": <what the voice-over says in this scene>,
+              "style": {"anim": "pop|fade|slide_up|typewriter|zoom|none", "position": "top|center|bottom", "size": "s|m|l|xl"},
+              "transition": "cut|fade|slide"} ]}
+Scene types: kinetic_text (words pop in as spoken), title_card (big heading + sub), callout (coloured box),
+lower_third (name + title), cta (heading + sub + "button"), chart ({"chart": {"kind": "bar|line", "labels": [..],
+"values": [numbers], "unit": "", "title": ""}}), image_kenburns ("image": path), video_clip ("video": path).
+Rules: "say" is plain speech (mark at most 1-2 key words like *this*); "text" is short (it is read on screen);
+use image/video paths ONLY from the asset list given; colours as #RRGGBB; no other keys."""
+
+EXAMPLE = {"version": 1, "video": {"size": "1080x1920"}, "scenes": [
+    {"type": "title_card", "duration": 2.5, "text": "सुबह 5 बजे उठने का राज़", "sub": "पूरा देखें", "say": "सुबह पाँच बजे उठने का *राज़* जानिए"},
+    {"type": "kinetic_text", "duration": 4, "text": "पहला: रात को फ़ोन दूर रखें", "say": "पहला, रात को फ़ोन दूर रखें"},
+    {"type": "cta", "duration": 3, "text": "Follow करें", "sub": "रोज़ नई आदत", "button": "Follow", "say": "ऐसी और बातों के लिए follow करें"}]}
+
+
+# ---------------------------------------------------------------- prompt
+def _size(pattern: dict) -> str:
+    return scenejson.SIZE_ALIASES.get(str(pattern.get("size") or "9:16"), "1080x1920")
+
+
+def _scene_type(t: Any) -> str:
+    return t if t in scenejson.SCENE_TYPES else "kinetic_text"
+
+
+def structure(pattern: dict) -> list[dict]:
+    """The pattern's slots, cleaned: role, scene_type, max_words, duration_hint. Empty pattern → hook, 3 points, cta."""
+    out = []
+    for s in pattern.get("structure") or []:
+        if not isinstance(s, dict):
+            continue
+        out.append({"role": str(s.get("role") or "point"), "scene_type": _scene_type(s.get("scene_type")),
+                    "max_words": max(1, int(s.get("max_words") or 25)),
+                    "duration_hint": float(s["duration_hint"]) if isinstance(s.get("duration_hint"), (int, float)) else None})
+    if not out:
+        out = [{"role": "hook", "scene_type": "title_card", "max_words": 12, "duration_hint": 3.0}] + \
+              [{"role": "point", "scene_type": "kinetic_text", "max_words": 25, "duration_hint": 5.0} for _ in range(3)] + \
+              [{"role": "cta", "scene_type": "cta", "max_words": 10, "duration_hint": 3.0}]
+    return out[:scenejson.MAX_SCENES]
+
+
+def build_prompt(pattern: dict, topic: str, *, notes: str = "", script: str = "", assets: list[str] | None = None,
+                 errors: list[str] | None = None, previous: Any = None) -> tuple[str, str]:
+    """→ (system, prompt) for llm.ask_json."""
+    lang = str(pattern.get("language") or "hi")
+    lang_name = {"hi": "Hindi (Devanagari; common English words may stay in English — natural Hinglish)", "en": "English"}.get(lang, lang)
+    slots = structure(pattern)
+    lines = []
+    for i, s in enumerate(slots, 1):
+        hint = f", about {s['duration_hint']:g} s" if s["duration_hint"] else ""
+        lines.append(f"{i}. role={s['role']} → type {s['scene_type']}, at most {s['max_words']} spoken words{hint}")
+    style = pattern.get("style") or {}
+    system = ("You write short social videos as Scene JSON v1 for a video renderer. You answer with one valid JSON object "
+              "only. You follow the given structure exactly: same number of scenes, same order, same types.")
+    parts = [
+        f"Topic: {topic.strip()}",
+        f"Pattern: {pattern.get('name') or pattern.get('id') or 'custom'} — {pattern.get('description') or ''}".strip(),
+        f"Language of text and voice-over: {lang_name}",
+        f"Video size: {_size(pattern)}; target length about {int(pattern.get('target_seconds') or 30)} s in total.",
+        "Structure (one scene per line):", *lines,
+    ]
+    if style:
+        parts.append("Style wishes: " + json.dumps({k: style[k] for k in style if k in ("caption_style", "transitions", "callout_style")},
+                                                 ensure_ascii=False))
+    if pattern.get("prompt_hints"):
+        parts.append(f"Extra instructions from the creator: {str(pattern['prompt_hints']).strip()}")
+    if notes:
+        parts.append(f"Notes from the creator: {notes.strip()}")
+    if script:
+        parts.append("Use this script as the voice-over (split it over the scenes, keep its words):\n" + script.strip())
+    if assets:
+        parts.append("Assets you may use (exact paths): " + ", ".join(assets[:20]))
+    else:
+        parts.append("No image/video assets: do not use image_kenburns or video_clip.")
+    parts += [SCHEMA_HINT, "Example (shape only):", json.dumps(EXAMPLE, ensure_ascii=False)]
+    if errors:
+        parts += ["Your previous answer had these errors — fix all of them and return the full corrected JSON:",
+                  *[f"- {e}" for e in errors[:30]]]
+        if previous is not None:
+            parts.append("Previous answer: " + json.dumps(previous, ensure_ascii=False)[:6000])
+    return system, "\n".join(parts)
+
+
+# ---------------------------------------------------------------- check against scene JSON + the pattern
+def split_say(doc: dict) -> tuple[dict, list[str]]:
+    """Take the voice-over lines (`say`, not a scene JSON key) out of the scenes → (pure scene JSON, narration per scene).
+    A scene without `say` speaks its text (+ sub for cards); image/video without text stays silent."""
+    d = copy.deepcopy(doc)
+    narration = []
+    for sc in d.get("scenes") or []:
+        if not isinstance(sc, dict):
+            narration.append("")
+            continue
+        say = sc.pop("say", None)
+        if not isinstance(say, str) or not say.strip():
+            say = " ".join(str(sc.get(k) or "") for k in ("text",) + (("sub",) if sc.get("type") in ("title_card",) else ())).strip()
+        narration.append(say.strip())
+    return d, narration
+
+
+def _words(text: str) -> int:
+    return len([w for w in _EMPH.sub(r"\1", text or "").split() if w.strip()])
+
+
+def check(doc: Any, pattern: dict, narration: list[str] | None = None, assets: list[str] | None = None) -> list[str]:
+    """Every problem that should go back to the LLM: scene JSON errors + the pattern's structure and word limits."""
+    if not isinstance(doc, dict):
+        return ["answer must be one JSON object (Scene JSON v1)"]
+    errors, _ = scenejson.validate(doc)
+    scenes = doc.get("scenes") if isinstance(doc.get("scenes"), list) else []
+    slots = structure(pattern)
+    if scenes and len(scenes) != len(slots):
+        errors.append(f"scenes: pattern needs exactly {len(slots)} scenes ({', '.join(s['role'] for s in slots)}), got {len(scenes)}")
+    narration = narration or []
+    allowed = set(assets or [])
+    for i, (sc, slot) in enumerate(zip(scenes, slots)):
+        if not isinstance(sc, dict):
+            continue
+        said = narration[i] if i < len(narration) else str(sc.get("text") or "")
+        if _words(said) > slot["max_words"] + max(2, slot["max_words"] // 5):
+            errors.append(f"scenes[{i}] ({slot['role']}): at most {slot['max_words']} spoken words, got {_words(said)}")
+        for k in ("image", "video"):
+            if isinstance(sc.get(k), str) and sc[k] not in allowed:
+                errors.append(f"scenes[{i}].{k}: '{sc[k]}' is not in the asset list")
+    return errors
+
+
+# ---------------------------------------------------------------- heuristic (no AI)
+def _sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[।॥.!?])\s+|\n+", text or "")
+    return [p.strip(" -•\t") for p in parts if p and p.strip(" -•\t")]
+
+
+def _cut(text: str, n: int) -> str:
+    w = text.split()
+    return " ".join(w[:n]) if len(w) > n else text
+
+
+def heuristic(pattern: dict, topic: str, *, notes: str = "", script: str = "") -> tuple[dict, list[str]]:
+    """A simple valid scene JSON from the topic / script text, one scene per pattern slot → (doc, narration)."""
+    lang = str(pattern.get("language") or "hi")[:2]
+    cta_head, cta_sub, cta_btn = CTA_TEXT.get(lang, CTA_TEXT["en"])
+    topic = (topic or "").strip() or ("आज का विषय" if lang == "hi" else "Today's topic")
+    body = _sentences(script) or _sentences(notes) or [topic]
+    slots = structure(pattern)
+    content = [s for s in slots if s["role"] not in ("hook", "cta")]
+    # spread the sentences over the content slots in order (several short sentences may share one slot)
+    buckets: list[list[str]] = [[] for _ in content]
+    for k, s in enumerate(body if script or notes else []):
+        if buckets:
+            buckets[min(len(buckets) - 1, k * len(buckets) // max(1, len(body)))].append(s)
+    scenes, narration, ci = [], [], 0
+    for slot in slots:
+        t, n = slot["scene_type"], slot["max_words"]
+        if t in ("image_kenburns", "video_clip", "chart"):
+            t = "kinetic_text" if t != "chart" else "callout"
+        if slot["role"] == "hook":
+            say = _cut(topic, n)
+            sc = {"type": t if t in ("title_card", "kinetic_text", "callout") else "title_card", "text": _cut(topic, 12)}
+        elif slot["role"] == "cta":
+            say = _cut(f"{cta_sub} — {cta_head}" if lang == "hi" else f"{cta_head}. {cta_sub}", n)
+            sc = {"type": "cta", "text": cta_head, "sub": cta_sub, "button": cta_btn}
+        else:
+            txt = " ".join(buckets[ci]) if ci < len(buckets) and buckets[ci] else (body[ci % len(body)] if script or notes else topic)
+            ci += 1
+            say = _cut(txt, n)
+            sc = {"type": t, "text": _cut(say, 40)}
+            if t == "lower_third":
+                sc["sub"] = _cut(topic, 8)
+        if slot["duration_hint"]:
+            sc["duration"] = round(max(0.5, min(30.0, slot["duration_hint"])), 2)
+        scenes.append(sc)
+        narration.append(say)
+    return {"version": 1, "video": {"size": _size(pattern)}, "scenes": scenes}, narration
+
+
+# ---------------------------------------------------------------- step 1: scene JSON
+def make_scene(pattern: dict, topic: str, *, notes: str = "", script: str = "", assets: list[str] | None = None,
+               ask: Callable | None = None) -> dict:
+    """→ {doc, narration, source: llm|llm_retry|heuristic, warnings, errors}. `ask` defaults to llm.ask_json."""
+    from . import llm
+    warnings: list[str] = []
+    if ask is None:
+        if not llm.available():
+            doc, nar = heuristic(pattern, topic, notes=notes, script=script)
+            return {"doc": doc, "narration": nar, "source": "heuristic", "warnings": ["AI नहीं मिला — सादे नियम से scenes बने (no AI configured)"], "errors": []}
+        ask = llm.ask_json
+    errors: list[str] = []
+    previous = None
+    for attempt in (0, 1):
+        system, prompt = build_prompt(pattern, topic, notes=notes, script=script, assets=assets,
+                                      errors=errors if attempt else None, previous=previous if attempt else None)
+        try:
+            ans = ask(prompt, system=system, max_tokens=MAX_ASK_TOKENS)
+        except Exception as e:  # noqa: BLE001 — an AI hiccup never stops the video
+            log.warning("pattern LLM call failed: %s", e)
+            ans = None
+        if ans is None:
+            break
+        if isinstance(ans, str):
+            try:
+                ans = scenejson.parse(ans)
+            except scenejson.SceneError as e:
+                errors, previous = e.errors, ans
+                continue
+        if isinstance(ans, dict) and "scenes" not in ans and isinstance(ans.get("scene"), dict):
+            ans = ans["scene"]                     # some models wrap the answer
+        if isinstance(ans, dict):
+            ans.setdefault("version", 1)
+        doc, nar = split_say(ans) if isinstance(ans, dict) else (ans, [])
+        errors = check(doc, pattern, nar, assets)
+        if not errors:
+            doc.setdefault("video", {})["size"] = _size(pattern)
+            return {"doc": doc, "narration": nar, "source": "llm_retry" if attempt else "llm", "warnings": warnings, "errors": []}
+        previous = ans
+        log.info("pattern scene JSON invalid (attempt %d): %s", attempt + 1, errors[:5])
+    doc, nar = heuristic(pattern, topic, notes=notes, script=script)
+    why = "AI ने सही scene JSON नहीं दिया" if errors else "AI जवाब नहीं दे रहा"
+    warnings.append(f"{why} — सादे नियम से scenes बने ({'; '.join(errors[:3])})" if errors else f"{why} — सादे नियम से scenes बने")
+    return {"doc": doc, "narration": nar, "source": "heuristic", "warnings": warnings, "errors": errors}
+
+
+# ---------------------------------------------------------------- step 2–3: voice + timings
+def voice_for(pattern: dict) -> dict:
+    """The pattern's voice preset (engine/tts.VOICE_PRESETS), else a local voice of the pattern's language."""
+    from . import tts
+    lang = str(pattern.get("language") or "hi")[:2]
+    want = (pattern.get("voice") or {}).get("preset")
+    v = tts.voice_preset(want) if want else None
+    if v:
+        return dict(v)
+    local = [x for x in tts.VOICE_PRESETS if x.get("lang") == lang and not x.get("cloud")] or \
+            [x for x in tts.VOICE_PRESETS if not x.get("cloud")]
+    for x in local:
+        if tts.engine_ready(x.get("engine") or "parler"):
+            return dict(x)
+    return dict(local[0]) if local else {"engine": "kokoro"}
+
+
+def tts_payload(pattern: dict, doc: dict, narration: list[str]) -> tuple[dict, list[int]]:
+    """build_track payload: one segment per spoken scene; the pause after a line leaves room for the silent scenes
+    that follow it. → (payload, scene index of every segment)."""
+    scenes = doc.get("scenes") or []
+    segs, idx = [], []
+    for i, say in enumerate(narration):
+        if not say.strip():
+            if segs:      # silent scene: its own length is added to the pause of the line before it
+                segs[-1]["pause"] += float(scenes[i].get("duration") or scenejson.DEFAULT_DUR.get(scenes[i].get("type"), 3.0))
+            continue
+        segs.append({"text": say, "pause": GAP})
+        idx.append(i)
+    v = pattern.get("voice") or {}
+    return {"mode": "script", "language": str(pattern.get("language") or "hi")[:2], "voice": voice_for(pattern),
+            "speed": float(v.get("speed") or 1.0), "segments": segs}, idx
+
+
+def _emphasised(say: str) -> set[str]:
+    return {w.strip(".,!?।") for m in _EMPH.findall(say or "") for w in m.split()}
+
+
+def apply_timings(doc: dict, narration: list[str], segments: list[dict], idx: list[int], total: float) -> dict:
+    """Spoken scenes last from their line's start until the next line (silent scenes keep their own length); the
+    first scene starts at 0, the last one ends with the voice. kinetic_text gets the real word times."""
+    d = copy.deepcopy(doc)
+    scenes = d["scenes"]
+    by_scene = {i: s for i, s in zip(idx, segments)}
+    if not by_scene:
+        return d
+    starts: dict[int, float] = {}
+    cursor = 0.0
+    for i, sc in enumerate(scenes):
+        starts[i] = cursor
+        seg = by_scene.get(i)
+        if seg is None:
+            cursor += float(sc.get("duration") or scenejson.DEFAULT_DUR.get(sc.get("type"), 3.0))
+            continue
+        nxt = next((j for j in range(i + 1, len(scenes)) if j in by_scene), None)
+        if nxt is None:
+            # the last line: to the end of the voice track — or, when silent scenes follow, a short gap after it
+            end = float(seg["end"]) + GAP if i + 1 < len(scenes) else max(total, float(seg["end"]) + 0.3)
+        elif nxt == i + 1:
+            end = float(by_scene[nxt]["start"])
+        else:
+            end = float(seg["end"]) + GAP
+        sc["duration"] = round(max(scenejson.MIN_SCENE, end - cursor), 3)
+        if sc.get("type") == "kinetic_text":
+            emph = _emphasised(narration[i])
+            words = []
+            for w in (seg.get("words") or [])[:scenejson.MAX_WORDS]:
+                t = max(0.0, float(w["start"]) - cursor)
+                word = str(w["w"])[:60]
+                words.append({"w": word, "t": round(t, 3), "d": round(max(0.05, float(w["end"]) - float(w["start"])), 3),
+                              **({"e": True} if word.strip(".,!?।*") in emph else {})})
+            if words:
+                sc["words"] = words
+                if not sc.get("text"):
+                    sc["text"] = " ".join(x["w"] for x in words)[:scenejson.MAX_TEXT]
+        cursor += sc["duration"]
+    return d
+
+
+def transcript_from(segments: list[dict], language: str) -> dict:
+    segs = [{"id": i, "start": s["start"], "end": s["end"], "text": s.get("text", ""),
+             "words": [{"w": w["w"], "start": w["start"], "end": w["end"]} for w in s.get("words") or []]}
+            for i, s in enumerate(segments)]
+    return {"language": language, "segments": segs, "text": " ".join(s["text"] for s in segs), "source": "pattern_tts"}
+
+
+# ---------------------------------------------------------------- step 4: look
+def apply_style(doc: dict, pattern: dict) -> dict:
+    """The pattern's style: highlight colour, font, transitions, caption page size (from caption_style)."""
+    d = copy.deepcopy(doc)
+    st = pattern.get("style") or {}
+    hl = st.get("highlight_color")
+    font = st.get("font")
+    trans = st.get("transitions")
+    per = PER_PAGE.get(str(st.get("caption_style") or "").lower())
+    brand = d.setdefault("video", {}).setdefault("brand", {})
+    if isinstance(hl, str) and scenejson._HEX.match(hl):
+        brand.setdefault("colors", {})["primary"] = hl
+    if isinstance(font, str) and font in scenejson.FONTS:
+        brand["fonts"] = {"heading": font, "body": font}
+    for k, sc in enumerate(d.get("scenes") or []):
+        if k and trans in scenejson.TRANSITIONS and "transition" not in sc:
+            sc["transition"] = trans
+        if per and sc.get("type") == "kinetic_text":
+            sc.setdefault("style", {})["per_page"] = per
+        if st.get("callout_style") == "plain" and sc.get("type") == "callout":
+            sc.setdefault("style", {})["box"] = False
+    if not brand:
+        d["video"].pop("brand")
+    return d
+
+
+def apply_brand(doc: dict, brand: dict | None, *, logo: str | None = None) -> dict:
+    """The channel's brand kit (Settings → Brand kit: primary = text colour, highlight, font, name / handle, logo)
+    wins over the pattern's colours — it is the channel's identity."""
+    d = copy.deepcopy(doc)
+    b = brand or {}
+    if not b and not logo:
+        return d
+    out = d.setdefault("video", {}).setdefault("brand", {})
+    cols = out.setdefault("colors", {})
+    for src, dst in (("highlight", "primary"), ("primary", "text"), ("secondary", "secondary"), ("accent", "accent"), ("bg", "bg")):
+        v = b.get(src)
+        if isinstance(v, str) and scenejson._HEX.match(v):
+            cols[dst] = v
+    if not cols:
+        out.pop("colors")
+    if isinstance(b.get("font"), str) and b["font"] in scenejson.FONTS:
+        out["fonts"] = {"heading": b["font"], "body": b["font"]}
+    name = b.get("handle") or b.get("name")
+    if isinstance(name, str) and name.strip():
+        out["handle" if name.strip().startswith("@") else "name"] = name.strip()[:60]
+    if logo:
+        out["logo"] = logo
+        if b.get("watermark_pos") in scenejson.LOGO_POS:
+            out["logo_pos"] = b["watermark_pos"]
+    return d
+
+
+def with_audio(doc: dict, pattern: dict, *, voice: str | None, voice_duration: float | None, music: str | None) -> dict:
+    d = copy.deepcopy(doc)
+    a = d.setdefault("audio", {})
+    if voice:
+        a["voice"] = voice
+        if voice_duration:
+            a["voice_duration"] = round(float(voice_duration), 3)
+    if music:
+        a["music"] = music
+        a["duck"] = bool((pattern.get("music") or {}).get("ducking", True))
+        a.setdefault("music_volume", 0.22)
+    if not a:
+        d.pop("audio")
+    return d
+
+
+def ffmpeg_safe(doc: dict) -> dict:
+    """FFmpeg cannot draw charts: a chart becomes a callout with its title (so the fallback still renders)."""
+    d = copy.deepcopy(doc)
+    for sc in d.get("scenes") or []:
+        if sc.get("type") == "chart":
+            ch = sc.pop("chart", {}) or {}
+            sc["type"] = "callout"
+            sc["text"] = str(sc.get("text") or ch.get("title") or " · ".join(f"{l} {v}" for l, v in zip(ch.get("labels") or [], ch.get("values") or [])) or "—")[:scenejson.MAX_TEXT]
+            for k in ("words",):
+                sc.pop(k, None)
+    return d
+
+
+# ---------------------------------------------------------------- step 5: render
+def render(doc_shared: dict, doc_local: dict, out: Path, *, engine: str | None, user: dict | None,
+           on_progress: ProgressFn | None = None, render_fn: Callable | None = None) -> dict:
+    """Sidecar engines (Revideo / Remotion) read files from the shared /media volume (`doc_shared` paths); when the
+    sidecar is down the FFmpeg engine renders here with this worker's local copies (`doc_local`). Remotion is only
+    for the owner — anyone else (or a worker that cannot confirm it) gets Revideo, with a warning."""
+    from . import renderers
+    rf = render_fn or renderers.render_scene
+    warnings: list[str] = []
+    name = (engine or "").strip().lower() or None
+    if name == "remotion" and not renderers.allowed("remotion", user)[0]:
+        warnings.append("Remotion सिर्फ़ owner के लिए — Revideo से बनाया (Remotion is owner-only; used Revideo)")
+        name = "revideo"
+    if name in (None, "auto"):
+        try:
+            name = renderers.choose(name, user).name
+        except renderers.RenderError:
+            name = "revideo"
+    if name != "ffmpeg":
+        try:
+            res = rf(doc_shared, out, user=user, engine=name, on_progress=on_progress, fallback=False)
+            res["warnings"] = warnings + list(res.get("warnings") or [])
+            return res
+        except renderers.EngineNotAllowed as e:
+            warnings.append(f"{name}: {str(e)[:160]} — FFmpeg से बनाया")
+        except renderers.EngineUnavailable as e:
+            warnings.append(f"{name} उपलब्ध नहीं था, FFmpeg से बनाया ({name} unavailable, rendered with FFmpeg): {str(e)[:160]}")
+    res = rf(ffmpeg_safe(doc_local), out, user=user, engine="ffmpeg", on_progress=on_progress, fallback=False)
+    res["warnings"] = warnings + list(res.get("warnings") or [])
+    res["fell_back"] = name != "ffmpeg"
+    return res
+
+
+# ---------------------------------------------------------------- the whole job
+def produce(payload: dict, work: Path, *, on_progress: ProgressFn | None = None,
+            fetch_library: Callable[[str, Path], Path | None] | None = None,
+            share: Callable[[Path, str], str | None] | None = None,
+            ask: Callable | None = None, build_track: Callable | None = None, align_fn: Callable | None = None,
+            render_fn: Callable | None = None) -> dict:
+    """payload: {pattern, topic, notes?, script?, assets?[path], brand?{…}, logo?{id, path}, music?{id, path},
+    engine?, user?} → {path (local mp4), scene, narration, transcript, voice (local), source, engine, warnings}.
+
+    fetch_library(item_id, dest) → local copy of a library file (worker); share(local_path, kind) → its path on the
+    shared /media volume (the worker uploads it) — None means: same path for both (API process / tests)."""
+    from . import align, tts
+    prog = on_progress or (lambda f, m: None)
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    pattern = dict(payload.get("pattern") or {})
+    lang = str(pattern.get("language") or "hi")[:2]
+    topic = str(payload.get("topic") or "").strip()
+    assets = [a for a in (payload.get("assets") or []) if isinstance(a, str)]
+    warnings: list[str] = list(payload.get("warnings") or [])
+
+    prog(0.03, "AI से scenes लिखे जा रहे हैं")
+    sc = make_scene(pattern, topic, notes=str(payload.get("notes") or ""), script=str(payload.get("script") or ""),
+                    assets=assets, ask=ask)
+    warnings += sc["warnings"]
+    doc, narration = sc["doc"], sc["narration"]
+    if narration and not narration[0].strip():
+        narration[0] = topic                      # the voice starts with the first scene
+    doc = apply_style(doc, pattern)
+
+    # voice-over → timings
+    prog(0.2, "आवाज़ बन रही है")
+    voice_local, total, transcript = None, None, None
+    try:
+        tp, idx = tts_payload(pattern, doc, narration)
+        if tp["segments"]:
+            tr = (build_track or tts.build_track)(tp, work / "tts", lambda f, m: prog(0.2 + 0.35 * f, m))
+            voice_local, total = Path(tr["path"]), float(tr["duration"])
+            transcript = transcript_from(tr["segments"], lang)
+            refined, moved = (align_fn or align.refine)(transcript, voice_local, lang)
+            if moved:
+                transcript = refined
+            segs = [{**s, "words": t["words"]} for s, t in zip(tr["segments"], transcript["segments"])]
+            doc = apply_timings(doc, narration, segs, idx, total)
+    except Exception as e:  # noqa: BLE001 — no voice is a warning, not a lost video
+        if type(e).__name__ == "Cancelled":       # the creator pressed ✕ (engine/ffmpeg.Cancelled): stop, don't go on
+            raise
+        log.warning("pattern TTS failed: %s", e)
+        warnings.append(f"आवाज़ नहीं बनी — video बिना voice-over के ({type(e).__name__}: {str(e)[:140]})")
+        voice_local, total, transcript = None, None, None
+
+    # brand kit + music: local copies for FFmpeg, shared paths for the sidecar
+    prog(0.58, "brand kit और music")
+    loc: dict[str, str | None] = {"logo": None, "music": None}
+    shr: dict[str, str | None] = {"logo": None, "music": None}
+    for key in ("logo", "music"):
+        item = payload.get(key) or {}
+        if not item:
+            continue
+        shr[key] = item.get("path")
+        local = None
+        if fetch_library and item.get("id"):
+            try:
+                local = fetch_library(item["id"], work / "lib" / f"{key}_{item['id'][:8]}{Path(str(item.get('path') or '')).suffix}")
+            except Exception as e:  # noqa: BLE001
+                log.warning("library %s %s missing: %s", key, item.get("id"), e)
+        loc[key] = str(local) if local else (item.get("path") if not fetch_library else None)
+        if not loc[key]:
+            warnings.append(f"{'logo' if key == 'logo' else 'music'} की फ़ाइल नहीं मिली — उसके बिना")
+    voice_shared = None
+    if voice_local is not None:
+        voice_shared = share(voice_local, "pattern_voice") if share else str(voice_local)
+    brand = payload.get("brand") or {}
+    base_doc = doc
+
+    def build(paths: dict, voice: str | None) -> dict:
+        d = apply_brand(base_doc, brand, logo=paths["logo"])
+        return with_audio(d, pattern, voice=voice, voice_duration=total, music=paths["music"])
+
+    doc_local = build(loc, str(voice_local) if voice_local else None)
+    doc_shared = build(shr, voice_shared)
+    norm, _w = scenejson.prepare(doc_shared, voice_duration=total)
+
+    prog(0.62, "video render हो रही है")
+    out = work / "pattern.mp4"
+    res = render(doc_shared, doc_local, out, engine=payload.get("engine") or pattern.get("engine"), user=payload.get("user"),
+                 on_progress=lambda f, m: prog(0.62 + 0.36 * f, m), render_fn=render_fn)
+    warnings += [w for w in res.get("warnings") or [] if w not in warnings]
+    return {"path": res.get("path") or str(out), "engine": res.get("engine"), "fell_back": bool(res.get("fell_back")),
+            "duration": res.get("duration") or norm["video"]["duration"], "scene": norm, "narration": narration,
+            "transcript": transcript, "voice": str(voice_local) if voice_local else None, "source": sc["source"],
+            "warnings": warnings}
+
+
+def handle_job(client, job: dict, work: Path, on_progress: ProgressFn | None = None) -> dict:
+    """The `pattern_video` job on the CPU worker: produce the video, upload it as the project's render."""
+    pl = job.get("payload") or {}
+    shared: dict[str, str] = {}
+
+    def share(path: Path, kind: str) -> str:
+        up = client.upload(job["id"], path, kind)
+        shared[kind] = up["path"]
+        return up["path"]
+
+    r = produce(pl, work, on_progress=on_progress, fetch_library=client.download_library, share=share)
+    mp4 = Path(r["path"])
+    label = pl.get("label") or "pattern"
+    up = client.upload(job["id"], mp4, "render", label)
+    meta = {"duration": r["duration"], "engine": r["engine"], "pattern_id": (pl.get("pattern") or {}).get("id"),
+            "title": pl.get("topic"), "source": r["source"]}
+    files = [{"kind": "render", "label": label, "path": up["path"], "mime": "video/mp4", "meta": meta}]
+    if shared.get("pattern_voice"):
+        files.append({"kind": "pattern_voice", "label": label, "path": shared["pattern_voice"], "mime": "audio/mp4", "meta": {}})
+    return {"files": files, "scene": r["scene"], "narration": r["narration"], "transcript": r["transcript"],
+            "source": r["source"], "engine": r["engine"], "fell_back": r["fell_back"], "duration": r["duration"],
+            "warnings": r["warnings"]}
