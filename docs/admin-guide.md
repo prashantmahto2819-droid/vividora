@@ -48,8 +48,10 @@
 
 | कहाँ | क्या चाहिए | कौन सा switch / कहाँ चुनें | दाम |
 |---|---|---|---|
-| Google Gemini | Gemini key | — | मुफ़्त सीमा के अंदर |
-| Claude | Anthropic key | Gemini न हो तब | paid |
+| IOCP (आपका अपना AI studio) | IOCP का पता (+ key) | IOCP चालू / बंद = चालू | मुफ़्त (अपना server) |
+| Google Gemini | Gemini key | Gemini चालू / बंद = चालू | मुफ़्त सीमा के अंदर (free tier में निजी data न भेजें) |
+| Claude | Anthropic key | Claude चालू / बंद = चालू | paid (खर्च-सीमा लागू) |
+| Ollama (अपना computer) | OLLAMA_URL (.env) | Ollama चालू / बंद = चालू | मुफ़्त (धीमा) |
 | बिना AI | — | — | मुफ़्त (सादे नियम) |
 
 ### चुप्पी / filler काटना (auto-cut)
@@ -96,13 +98,60 @@
 
 **Google Gemini** — key · `GEMINI_API_KEY`
 
-- **डाली हो:** AI title / description / hashtags, script, Shorts के title, transcript की spelling सुधार, supporting clips को “खोलकर देखना”, visuals के सुझाव — सब चालू
-- **न हो:** ये सब सादे नियमों से चलते हैं (कम समझदार); कोई काम रुकता नहीं
+- **डाली हो:** AI title / description / hashtags, script, Shorts के title, transcript की spelling सुधार, supporting clips को “खोलकर देखना”, visuals के सुझाव — सब चालू। क्रम में IOCP के बाद (IOCP न हो या fail हो तो Gemini)
+- **न हो:** ये सब सादे नियमों से चलते हैं (कम समझदार) — या chain का अगला AI (Claude / Ollama) जवाब देता है; कोई काम रुकता नहीं
+- **⚠️ free tier:** Google की free key पर भेजा गया text / तस्वीरें Google अपने सुधार के लिए देख / इस्तेमाल कर सकता है — client का निजी data (नाम, phone, अंदरूनी बातें) Gemini free से न भेजें। ऐसे काम के लिए Gemini बंद करें और IOCP / Ollama चलाएँ
 
 **Anthropic (Claude)** — key · `ANTHROPIC_API_KEY`
 
-- **डाली हो:** Gemini न हो तो वही काम Claude से (paid)। दोनों हों तो Gemini पहले
-- **न हो:** कुछ नहीं बदलता
+- **डाली हो:** chain में IOCP और Gemini के बाद — वे न हों या fail हों तो वही काम Claude से (paid, खर्च-सीमा लागू)
+- **न हो:** कुछ नहीं बदलता; chain में Claude छूट जाता है
+
+**IOCP (अपना AI studio) का पता** — key · `IOCP_URL`
+
+- **भरा हो:** आपका अपना AI studio (IOCP) सबसे पहले पूछा जाता है — मुफ़्त (अपना server), data बाहर नहीं जाता। जवाब ठीक न आए / studio बंद हो / “बहुत ज़्यादा requests” (429) आए तो अपने-आप Gemini → Claude → Ollama
+- **खाली हो:** IOCP chain में नहीं — पहले जैसा Gemini से शुरू
+
+**IOCP API key** — key · `IOCP_API_KEY`
+
+- **डाली हो:** हर request के साथ यह key जाती है (studio ने key माँगी हो तो ज़रूरी)
+- **न हो:** बिना key के request जाती है — studio key माँगे तो IOCP fail होगा और अगला AI जवाब देगा
+
+**IOCP model** — key · `IOCP_MODEL`
+
+- **भरा हो (जैसे llama-3.3-70b):** studio से यही model माँगा जाता है
+- **खाली:** “auto” — studio खुद सबसे अच्छा / खाली model चुनता है (सलाह यही)
+
+**AI providers का क्रम** — key · `LLM_ORDER`
+
+- **भरा हो (जैसे gemini,iocp):** AI से इसी क्रम में पूछा जाता है; पहला fail हो तो दूसरा। जो नाम list में नहीं लिखा वह इस्तेमाल ही नहीं होता
+- **खाली:** क्रम: iocp → gemini → claude → ollama (जिनकी key / पता भरा हो सिर्फ़ वे)
+- **ध्यान दें:** server की .env में LLM_PROVIDER=… लिखा हो तो सिर्फ़ वही एक provider चलता है — यह क्रम और नीचे के switch नहीं माने जाते
+
+**IOCP चालू / बंद** — switch · `LLM_IOCP`
+
+- **चालू:** IOCP का पता भरा हो तो chain में (default)
+- **बंद:** पता भरा होने पर भी IOCP से नहीं पूछा जाता — बाकी chain चलती है
+
+**Gemini चालू / बंद** — switch · `LLM_GEMINI`
+
+- **चालू:** Gemini key हो तो chain में (default)
+- **बंद:** key रहते हुए भी Gemini से कुछ नहीं जाता — निजी data वाले काम में यही रखें। clips को “खोलकर देखना” तब Claude से (हो तो), नहीं तो बंद
+
+**Claude चालू / बंद** — switch · `LLM_CLAUDE`
+
+- **चालू:** Anthropic key हो तो chain में (default) — paid, खर्च-सीमा के अंदर
+- **बंद:** Claude से कभी नहीं पूछा जाता — Claude का कोई खर्च नहीं
+
+**Ollama चालू / बंद** — switch · `LLM_OLLAMA`
+
+- **चालू:** OLLAMA_URL (.env) भरा हो तो chain में आख़िर में (default) — अपने computer पर, मुफ़्त, धीमा
+- **बंद:** Ollama से नहीं पूछा जाता
+
+**Gemini billing (paid) है?** — switch · `GEMINI_BILLING`
+
+- **नहीं — free tier:** Gemini मुफ़्त गिना जाता है, खर्च-सीमा लागू नहीं। ⚠️ free tier में Google भेजा गया data देख सकता है — निजी data न भेजें
+- **हाँ — billing चालू:** Gemini paid गिना जाता है: हर call का अंदाज़न खर्च 💰 खर्च में जुड़ता है और खर्च-सीमा पूरी होने पर Gemini छोड़कर अगला (मुफ़्त) AI
 
 ### AI image · video · voice
 
@@ -248,17 +297,20 @@
 | `WITH_WHISPERX=1` | image में WhisperX install होता है (+2 GB) — तभी “शब्दों का सटीक समय” काम करता है | docs/whisperx.md; गड़बड़ी पर यह line हटाकर दोबारा build |
 | `WITH_OPENCLIP=1` | image में OpenCLIP install होता है (+2 GB, model +1.5 GB) — तभी “Clips को तस्वीर देखकर मिलाना” काम करता है | docs/openclip.md |
 | `(GitHub) Apps workflow` | Windows .exe और Android .apk बनाता है — फिर API & Keys → “App की फ़ाइलें” में upload करें | docs/apps.md |
-| `PRICE_…` | खर्च के अंदाज़े की दरें (जैसे PRICE_FAL_WHISPER_MIN=0.004) | असली bill से मिलाकर ठीक करें; नाम 💰 खर्च tab में लिखे हैं |
+| `LLM_PROVIDER=gemini` | सिर्फ़ यही एक AI चलेगा (iocp / gemini / claude / ollama) — dashboard का क्रम और चालू / बंद switch नहीं माने जाते | पुराना तरीका; आम तौर पर खाली रखें और dashboard से क्रम चुनें |
+| `OLLAMA_URL=http://host.docker.internal:11434` | अपने computer के Ollama model को chain में जोड़ता है (OLLAMA_MODEL, default qwen2.5:7b) | मुफ़्त पर CPU पर धीमा; chain में सबसे आख़िर |
+| `PRICE_…` | खर्च के अंदाज़े की दरें (जैसे PRICE_FAL_WHISPER_MIN=0.004, PRICE_LLM_CLAUDE_CALL=0.005) | असली bill से मिलाकर ठीक करें; नाम 💰 खर्च tab में लिखे हैं |
 
 ## 4. पहली बार जाँचने का क्रम
 
 1. PUBLIC_URL भरें → Settings की चेतावनी हटनी चाहिए।
 2. खर्च-सीमा $5 रखें (पहले यही — फिर कोई key डालें)।
-3. Gemini key डालें → किसी project में AI title बनवाकर देखें।
-4. fal.ai key डालें → voice list में “(fal.ai)” आवाज़ें दिखें; एक line की voice-over बनाएँ; 💰 खर्च में entry आए।
-5. “Transcript कहाँ बने” = Auto → 1 छोटी और 1 लंबी (8 मिनट से ऊपर) recording upload करें; लंबी वाली का खर्च दिखे।
-6. SRT के साथ एक वीडियो upload करें → कोई transcribe काम न बने, captions तुरंत आएँ।
-7. Sound tab → “AI से नया music” 20 सेकंड का बनाएँ।
-8. Silero चालू करें → शोर वाली recording upload करें → Cuts tab देखें; पसंद न आए तो वापस।
-9. RunPod key (ज़रूरत हो तब) → “(RunPod)” आवाज़ से एक हिन्दी line सुनें।
-10. WhisperX / OpenCLIP सबसे आख़िर में, एक-एक करके (docs/whisperx.md, docs/openclip.md)।
+3. IOCP का पता + key डालें (हो तो) → AI title बनवाएँ → API & Keys में “आख़िरी जवाब: iocp” दिखे; studio बंद करके दोबारा — अब Gemini जवाब दे।
+4. Gemini key डालें → किसी project में AI title बनवाकर देखें (free tier: client का निजी data न भेजें)।
+5. fal.ai key डालें → voice list में “(fal.ai)” आवाज़ें दिखें; एक line की voice-over बनाएँ; 💰 खर्च में entry आए।
+6. “Transcript कहाँ बने” = Auto → 1 छोटी और 1 लंबी (8 मिनट से ऊपर) recording upload करें; लंबी वाली का खर्च दिखे।
+7. SRT के साथ एक वीडियो upload करें → कोई transcribe काम न बने, captions तुरंत आएँ।
+8. Sound tab → “AI से नया music” 20 सेकंड का बनाएँ।
+9. Silero चालू करें → शोर वाली recording upload करें → Cuts tab देखें; पसंद न आए तो वापस।
+10. RunPod key (ज़रूरत हो तब) → “(RunPod)” आवाज़ से एक हिन्दी line सुनें।
+11. WhisperX / OpenCLIP सबसे आख़िर में, एक-एक करके (docs/whisperx.md, docs/openclip.md)।

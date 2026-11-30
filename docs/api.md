@@ -95,7 +95,8 @@ let j; do { await new Promise(r => setTimeout(r, 4000)); j = await (await fetch(
 ## Keys of outside services — from the dashboard
 
 `API & Keys → Services की keys जोड़ें` (`#/api`) sets the keys Vividora itself uses, without touching `.env` or
-restarting: `PUBLIC_URL`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN`,
+restarting: `PUBLIC_URL`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `IOCP_URL` / `IOCP_API_KEY` / `IOCP_MODEL`, `LLM_ORDER`,
+`LLM_IOCP` / `LLM_GEMINI` / `LLM_CLAUDE` / `LLM_OLLAMA`, `GEMINI_BILLING`, `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN`,
 `FAL_KEY`, `ELEVENLABS_API_KEY`, `PIXABAY_API_KEY`, `JAMENDO_CLIENT_ID`, `FREESOUND_API_KEY`, `TENOR_API_KEY`,
 `YT_API_KEY`, `YT_CLIENT_ID` / `YT_CLIENT_SECRET`, `META_APP_ID` / `META_APP_SECRET`, `TIKTOK_CLIENT_KEY` /
 `TIKTOK_CLIENT_SECRET`.
@@ -109,6 +110,33 @@ restarting: `PUBLIC_URL`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_ACC
   claim, so the worker container needs no restart either.
 
 The other half of the page, `Vividora की API दें`, creates `vk_…` keys for your own software (described above).
+
+## AI providers — the fallback chain (`engine/llm.py`)
+
+Every AI text call (`ask_json`) tries the configured providers in order; the first good JSON answer wins.
+
+| provider | configured by | counted as |
+|---|---|---|
+| `iocp` — your own AI studio, OpenAI-compatible `POST {IOCP_URL}/v1/chat/completions` (`Authorization: Bearer {IOCP_API_KEY}`, model `IOCP_MODEL`, default `auto`, `response_format: json_object`) | `IOCP_URL` (+ `IOCP_API_KEY`) | free |
+| `gemini` | `GEMINI_API_KEY` | free; paid when `GEMINI_BILLING=on` |
+| `claude` | `ANTHROPIC_API_KEY` | paid |
+| `ollama` | `OLLAMA_URL` (`.env`) | free |
+
+* Default order `iocp,gemini,claude,ollama` (only configured ones). `LLM_ORDER="gemini,iocp"` sets the order — names not
+  listed are not used. `LLM_<NAME>=off` (dashboard switch) leaves one out. `LLM_PROVIDER=<name>` in `.env` still forces a
+  single provider (wins over order and switches) — backward compatible.
+* Answer not JSON → asked once more on the same provider, then the next. HTTP error / 429 / timeout / connection error →
+  next provider at once. All fail → `None` (callers use their non-AI fallback) and `LAST_ERROR` lists the reasons.
+* Paid providers check the month's spending limit first (`SPEND_CAP_USD`, services `llm_claude` / `llm_gemini`,
+  per-call estimate `PRICE_LLM_CLAUDE_CALL` = 0.005, `PRICE_LLM_GEMINI_CALL` = 0.001); over the limit they are skipped.
+* Pictures (`ask_json_images`) use the first of `gemini` / `claude` in the chain.
+* ⚠️ Gemini free tier: Google may use what is sent to improve its products — do not send private client data; switch
+  Gemini off (`LLM_GEMINI=off`) for such work.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/providers/llm` | `{provider, chain, order, forced, providers: [{name, configured, enabled, paid, switch, in_chain, model}], last_provider, by_provider: {name: {ok, fail, last_error, …}}, errors[], calls, saved}` — counts / errors only for the server's owner |
+| POST | `/providers/llm/{name}` | `{on: true\|false}` → sets `LLM_<NAME>` (owner only); same as `PUT /providers/LLM_<NAME>` `{value: "on"\|"off"}` |
 
 ## Where the transcript is made, and the spending guard
 

@@ -25,7 +25,7 @@ Windows PC (NVIDIA GPU)            Ubuntu VM (Docker)
 - **Publishing** — `publish/` YouTube (OAuth, resumable), Instagram/Facebook (Graph API); `api/publish.py`
 - **Plan** — `engine/trends.py` (Google Trends RSS, YouTube top, watched channels), `engine/planner.py` (ideas → scripts), `api/plan.py`
 - **Notifications** — `notify.py` WhatsApp via Vivid Relay / any webhook; reply `ok <code>` approves
-- **AI** — `engine/llm.py` Gemini or Claude, optional; everything has an offline fallback
+- **AI** — `engine/llm.py` fallback chain IOCP (own studio) → Gemini → Claude → Ollama, all optional; everything has an offline fallback (docs/api.md)
 - **Channels** — multi-channel workspaces: brand kit, niche, connections, library, analytics per channel (`api/channels.py`)
 - **Library** — 248-item licence-safe starter pack (`server/starter/`), free online search/import (Openverse, Pixabay, Jamendo)
 - **Body effects** — RVM cutout of moving video (`engine/matting.py`; GPL-3.0 weights downloaded at runtime, never vendored), stroke/glow/afterimage/clones/drop-in/blink/text-behind (`engine/effects.py`); live WebGL preview in the editor (`web/dist/assets/cutout.js`); "सिर्फ़ इंसान" B-roll overlays with a matte cached per library item (`cutout.py`, job `matte_lib`)

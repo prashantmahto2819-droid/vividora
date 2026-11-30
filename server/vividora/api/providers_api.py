@@ -4,6 +4,8 @@ with a dashboard login (an API key can never read or change these).
 GET    /providers            [{env, label, group, use, link, set, source, shown (masked), …}]  + can_edit
 PUT    /providers/{env}      {value}
 DELETE /providers/{env}      back to the .env value (or empty)
+GET    /providers/llm        the AI chain: order, every provider (configured / on / paid / in chain), who answered last, errors
+POST   /providers/llm/{name} {on: true|false} — the LLM_<NAME> switch (same as PUT /providers/LLM_<NAME>)
 """
 
 from __future__ import annotations
@@ -58,6 +60,34 @@ async def delete_provider(request: Request, user: dict):
     with db.tx() as c:
         service.log(c, user["workspace_id"], "provider_key.clear", user_id=user["id"], detail={"env": env})
     return ok({"provider": next(r for r in provkeys.status() if r["env"] == env)})
+
+
+@require("editor")
+async def llm_chain(request: Request, user: dict):
+    """For the dashboard: which AI providers are asked, in which order, and how they did. No secrets in it."""
+    from ..engine import llm
+    st = llm.stats()
+    if not _operator(user):
+        st = {k: st[k] for k in ("provider", "chain", "order", "forced", "providers", "last_provider")}
+    return ok({**st, "can_edit": _operator(user)})
+
+
+@require("admin")
+async def llm_toggle(request: Request, user: dict):
+    if not _operator(user):
+        raise ApiError(403, "ये switch सिर्फ़ server के मालिक (पहले workspace के admin) dashboard login से बदल सकते हैं")
+    from ..engine import llm
+    name = str(request.path_params["name"]).lower()
+    if name not in llm.PROVIDERS:
+        raise ApiError(404, "provider इनमें से एक: " + ", ".join(llm.PROVIDERS))
+    on = (await body(request)).get("on")
+    if not isinstance(on, bool):
+        raise ApiError(422, "on: true या false")
+    env = llm.SWITCH_ENV[name]
+    provkeys.set_key(env, "on" if on else "off", user["id"])
+    with db.tx() as c:
+        service.log(c, user["workspace_id"], "provider_key.set", user_id=user["id"], detail={"env": env})
+    return ok({"chain": llm.chain(), "provider": next(p for p in llm.stats()["providers"] if p["name"] == name)})
 
 
 @require("editor")
@@ -159,6 +189,8 @@ routes = [Route("/providers/guide", guide), Route("/app-links", app_links), Rout
           Route("/app-files/{kind}", app_file_delete, methods=["DELETE"]),
           
     Route("/spend", spend_summary),
+    Route("/providers/llm", llm_chain),
+    Route("/providers/llm/{name}", llm_toggle, methods=["POST"]),
     Route("/providers", list_providers),
     Route("/providers/{env}", put_provider, methods=["PUT"]),
     Route("/providers/{env}", delete_provider, methods=["DELETE"]),
