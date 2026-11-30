@@ -107,7 +107,7 @@ def _reach_hint(project: dict, pattern: dict) -> str:
 
 def start_run(user: dict, pattern_id: str, topic: str, *, notes: str | None = None, script: str | None = None,
               channel_id: str | None = None, engine_override: str | None = None, assets: list | None = None,
-              meta: dict | None = None, hook_variants: int | str | None = None) -> dict:
+              meta: dict | None = None, hook_variants: int | str | None = None, rig_id: str | None = None) -> dict:
     """Start one pattern video (the route below and the content calendar both call this). Raises ApiError.
     → {job_id, project_id, engine, warnings}. `meta` is merged into the project's meta (e.g. {"calendar": {...}})."""
     topic = str(topic or "").strip()
@@ -121,7 +121,7 @@ def start_run(user: dict, pattern_id: str, topic: str, *, notes: str | None = No
         raise ApiError(404, "pattern नहीं मिला")
     engine, warnings = _engine(pattern, engine_override, user)
     channel_id = channel_id or pattern.get("brand_kit") or None
-    data = {"topic": topic, "notes": notes, "script": script, "assets": assets or [], "hook_variants": hook_variants}
+    data = {"topic": topic, "notes": notes, "script": script, "assets": assets or [], "hook_variants": hook_variants, "rig_id": rig_id}
     from .projects import new_project_row
     with db.tx() as c:
         p = new_project_row(user, {"title": topic[:200], "language": pattern.get("language") or "hi", "kind": "pattern",
@@ -143,7 +143,7 @@ async def run(request: Request, user: dict):
     data = await body(request)
     out = start_run(user, request.path_params["pattern_id"], data.get("topic"), notes=data.get("notes"), script=data.get("script"),
                     channel_id=data.get("channel_id"), engine_override=data.get("engine_override"), assets=data.get("assets"),
-                    hook_variants=data.get("hook_variants"))
+                    hook_variants=data.get("hook_variants"), rig_id=data.get("rig_id"))
     return ok(out, 202)
 
 

@@ -634,12 +634,13 @@ def next_queued(series: dict, *, refill: bool = True, user: dict | None = None) 
     return None
 
 
-def run_topic(series: dict, topic: dict, user: dict, *, via: str = "schedule") -> dict:
-    """Start one video for a topic. → the updated topic (status producing, or failed with a reason)."""
+def run_topic(series: dict, topic: dict, user: dict, *, via: str = "schedule", now: datetime | None = None) -> dict:
+    """Start one video for a topic. → the updated topic (status producing, or failed with a reason).
+    started_at = the tick's clock, so the per-day cap counts against the same day the slot belongs to."""
     notes = "\n".join(x for x in (topic.get("notes"), series.get("notes")) if x)
     with db.tx() as c:            # claim the topic first: two ticks never start the same one
         n = c.execute("UPDATE pattern_topics SET status = 'producing', started_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
-                      (db.now(), db.now(), topic["id"])).rowcount
+                      (iso(now) if now else db.now(), db.now(), topic["id"])).rowcount
     if not n:
         return get_topic(series["workspace_id"], topic["id"]) or topic
     try:
@@ -691,7 +692,7 @@ def _run_slot(series: dict, now: datetime, *, via: str, topic_id: str | None) ->
             if not t:
                 reason = "queue खाली है — topics जोड़ें" + (" (या auto-refill चालू करें)" if series.get("topic_source") != "queue" else "")
                 break
-        started.append(run_topic(series, t, user, via=via))  # type: ignore[arg-type]
+        started.append(run_topic(series, t, user, via=via, now=now))  # type: ignore[arg-type]
     if reason and (not started or via == "schedule"):
         with db.tx() as c:
             _log(c, series, "skip", f"{'run छोड़ा' if not started else 'बाकी छोड़े'}: {reason}")

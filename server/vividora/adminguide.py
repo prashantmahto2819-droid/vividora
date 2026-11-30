@@ -96,6 +96,13 @@ SERVER_HELP: dict[str, list[tuple[str, str]]] = {
                                          "मंज़ूर हुई video series के platform plan से publish queue में (मंज़ूरी के बिना कभी नहीं)"),
                          ("0", "समय पर अपने-आप कुछ शुरू नहीं होता (series और queue बनी रहती हैं, “▶ अभी चलाएँ” चलता है); "
                                "मंज़ूर videos का publish plan फिर भी बनता है")],
+    "MODEL3D_SIDECAR": [("1", "3D Product Explainer के model3d scenes render sidecar में headless three.js से बनते हैं (असली 3D camera चाल) — sidecar image इसी code से दोबारा build करें"),
+                        ("0 (default)", "model3d scenes Parts editor के snapshots से FFmpeg से बनते हैं (zoom + callout line + label) — GPU नहीं चाहिए")],
+    "BLENDER_BIN": [("भरा हो (जैसे /snap/bin/blender)", "model3d scenes Blender से render होते हैं (सबसे सुंदर) — GPU हो तो BLENDER_ENGINE=BLENDER_EEVEE_NEXT, सिर्फ़ CPU हो तो CYCLES (धीमा)"),
+                    ("खाली (default)", "Blender इस्तेमाल नहीं होता — ऊपर वाला sidecar या snapshots वाला तरीका चलता है")],
+    "BLENDER_ENGINE": [("BLENDER_EEVEE_NEXT (default)", "तेज़, GPU चाहिए"), ("CYCLES", "CPU पर भी चलता है, पर बहुत धीमा")],
+    "BLENDER_SAMPLES": [("16 (default)", "quality और समय का संतुलन"), ("ज़्यादा (32–64)", "साफ़ picture, पर render लंबा")],
+    "BLENDER_TIMEOUT_S": [("1800 (default)", "एक 3D clip 30 मिनट से ज़्यादा ले तो रोक दिया जाता है और snapshots वाला तरीका चलता है")],
     "CALENDAR_MAX_OPEN_PER_USER": [("जैसे 5 (default)", "एक व्यक्ति की ज़्यादा से ज़्यादा 5 pattern videos queue में / बनती हुई — उससे ऊपर calendar का run "
                                                        "छूटता है और series के log में कारण लिखा जाता है"),
                                    ("कम करें (1–2)", "एक की वजह से बाकी लोगों की videos नहीं रुकतीं; series की अपनी सीमाएँ (हर दिन, खुली videos, खर्च) अलग से लागू")],
@@ -184,6 +191,9 @@ CHECKLIST: list[str] = [
     "Content Calendar में series बनाएँ (pattern, आज से 5 मिनट बाद का समय, 2 topics चिपकाएँ) → समय पर project “rendering” में दिखे; "
     "बनने पर History में “मंज़ूरी का इंतज़ार” → project खोलकर Approve → History में “मंज़ूर” और Publish calendar में post का समय दिखे।",
     "Series की “महीने का खर्च” सीमा $0 रखें और “▶ अभी चलाएँ” दबाएँ → run न चले और log में खर्च वाला कारण लिखा हो; सीमा वापस हटाएँ।",
+    "Pattern editor → 📈 Performance → hook variants 3 रखें → video बनने पर “✅ Hook चुनें” में 3 hooks दिखें; एक चुनें → video उसी hook से दोबारा बने (AI का नया खर्च नहीं), फिर Approve करें।",
+    "Publish के 24 घंटे बाद Pattern Library → 📈 Performance में YouTube के numbers दिखें (YouTube analytics permission के साथ जुड़ा हो); Instagram/Facebook के numbers “नंबर भरें” से भरें।",
+    "3D: एक .glb model upload करें → “🏷 Parts · 3D video” → 2–3 parts के नाम + label point + shot → Save → “सबके snapshot लें” → Product Explainer pattern इसी model से चलाएँ → हर part का callout वाला video बने।",
     "`docker compose stop render` करके एक pattern video चलाएँ → FFmpeg से बने और note में “FFmpeg से बनाया” लिखा हो; फिर `docker compose --profile render up -d`।",
 ]
 
