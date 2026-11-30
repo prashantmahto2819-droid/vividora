@@ -1,0 +1,27 @@
+{
+  "id": "news_reel",
+  "name": "News Reel",
+  "description": "ख़बर एक मिनट से कम में — बड़ा headline, 3–4 मुख्य बातें तस्वीरों (Ken Burns) और lower third के साथ, फिर source card और CTA। 9:16, लगभग 40 सेकंड। (Short news reel: headline, 3–4 points, source, CTA.)",
+  "category": "news",
+  "engine": "revideo",
+  "size": "9:16",
+  "target_seconds": 40,
+  "language": "hi",
+  "voice": {"preset": "hi_rani_news", "speed": 1.05},
+  "structure": [
+    {"role": "headline", "scene_type": "title_card", "max_words": 10, "duration_hint": 3.0},
+    {"role": "point_1", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "point_1_label", "scene_type": "lower_third", "max_words": 8, "duration_hint": 3.0},
+    {"role": "point_2", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "point_2_label", "scene_type": "lower_third", "max_words": 8, "duration_hint": 3.0},
+    {"role": "point_3", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "point_3_label", "scene_type": "lower_third", "max_words": 8, "duration_hint": 3.0},
+    {"role": "point_4", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "source", "scene_type": "callout", "max_words": 12, "duration_hint": 3.0},
+    {"role": "cta", "scene_type": "cta", "max_words": 8, "duration_hint": 3.0}
+  ],
+  "style": {"caption_style": "boxed", "highlight_color": "#FF3B30", "font": "Mukta", "transitions": "slide", "callout_style": "box"},
+  "music": {"mood": "news", "ducking": true},
+  "brand_kit": null,
+  "prompt_hints": "सिर्फ़ दिए गए तथ्य लिखें — अंदाज़ा, अफ़वाह या राय नहीं। Headline में कौन / क्या / कहाँ साफ़ हो। हर point एक बात: पहले सबसे बड़ी ख़बर, फिर असर, फिर आगे क्या होगा। Point 4 तभी भरें जब सच में चौथी बात हो, वरना हटा दें। Lower third में 3–6 शब्द का label (जगह, नाम, आँकड़ा)। Source card में ख़बर का स्रोत और तारीख़ ज़रूर लिखें; स्रोत न हो तो 'स्रोत: user द्वारा दिया गया' लिखें। तस्वीर के लिए हर point पर छोटा English image search query दें।"
+}

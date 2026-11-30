@@ -31,6 +31,9 @@ export const LESSONS = {
   thumbs: { t: "Thumbnails", w: "YouTube thumbnail — सबसे अच्छा frame, बड़ा text, कई layout।", go: "#/thumbs",
     s: ["Project चुनें (या अपनी photo डालें)।", "Vividora अच्छे frames सुझाता है — एक चुनें।", "Text लिखें, layout और रंग बदलें; “cutout” से आप पीछे के रंग से अलग दिखते हैं।", "A/B के लिए 2–3 variant बनाकर download करें।"] },
   templates: { t: "Templates", w: "तैयार design — text, रंग और अंदाज़ एक click में।", go: "#/templates", s: ["अपने काम के हिसाब से template चुनें।", "“इस्तेमाल करें” → नया project उसी अंदाज़ में शुरू होता है।"] },
+  patterns: { t: "Pattern Library", w: "पूरी वीडियो का नुस्खा — हिस्से, अंदाज़, आवाज़, music एक बार तय करें, हर topic पर दोबारा इस्तेमाल करें।", go: "#/patterns",
+    s: ["कोई pattern खोलें (जैसे News Reel, Explainer, Top-5) — रंगीन पट्टी दिखाती है कौन सा हिस्सा कितना लंबा है।", "दाईं ओर “🎬 बनाएँ” में विषय (topic) और ज़रूरी तथ्य / notes लिखें, channel चुनें → “बनाएँ”। Job शुरू होते ही Project का link दिखता है।", "Built-in pattern बदलना हो तो “⧉ copy बनाएँ” — copy में हिस्से जोड़ें / हटाएँ / ऊपर-नीचे करें, scene type, शब्द और सेकंड बदलें, फिर “💾 Save”।", "Brand kit में channel चुनें तो उसका logo, रंग और font हर वीडियो में लगेगा।", "AI के लिए निर्देश (prompt hints) में लिखें कि script कैसी हो — भाषा, लहजा, क्या न लिखें।"],
+    tip: ["Render engine: Revideo default है। Remotion सिर्फ़ server के owner के लिए है — 4 या ज़्यादा लोगों की company को उसका Company License चाहिए।", "News / Explainer में सिर्फ़ पक्के तथ्य notes में दें — AI को अंदाज़े से आँकड़े न बनाने दें।"] },
   voicestudio: { t: "Voice Studio (TTS)", w: "Text लिखें → आवाज़ की फ़ाइल।", go: "#/voicestudio",
     s: ["Text लिखें और भाषा चुनें।", "“आवाज़ कहाँ से बने” चुनें: VoiceStudio (अपने server पर, मुफ़्त पर CPU पर धीमा), या fal.ai / RunPod / Kokoro की कोई आवाज़ (तेज़)।", "VoiceStudio में हिंदी के लिए Model “omnivoice” रखें — kittentts जैसे model सिर्फ़ English बोलते हैं, गलत जोड़ी पर page तुरंत बता देता है।", "“आवाज़ बनाएँ” → सुनें → Library → Voice-over में अपने-आप रखी जाती है; download भी कर सकते हैं।"],
     tip: ["पहली बार कोई VoiceStudio model चलाने पर वह खुलने में 1–3 मिनट लेता है; उसके बाद तेज़ होता है।", "90 सेकंड से ज़्यादा लगे तो ऊपर से दूसरी आवाज़ चुनकर दोबारा बनाएँ।"] },
@@ -121,7 +124,7 @@ export function closeLesson() { const d = document.getElementById("lrn-drawer");
 // the "सीखें" page: every lesson, grouped, with a search box
 const GROUPS = [["शुरुआत", ["home", "projects", "editor"]], ["वीडियो बनाना", ["record", "new", "edit", "montage", "yt-shorts", "documentary", "compress"]],
   ["Editor के tabs", ["tab:cuts", "tab:captions", "tab:audio", "tab:text", "tab:media", "tab:effects", "tab:transitions", "tab:color", "tab:stickers", "tab:overlay", "tab:body", "tab:shorts", "tab:ai", "tab:pro", "tab:studio3d", "tab:refs", "tab:montage"]],
-  ["Design · आवाज़ · 3D", ["thumbs", "templates", "voicestudio", "characters", "scenes", "characters3d", "image3d"]],
+  ["Design · आवाज़ · 3D", ["thumbs", "templates", "patterns", "voicestudio", "characters", "scenes", "characters3d", "image3d"]],
   ["Channel बढ़ाना", ["plan", "trends", "analytics", "dashboard", "copilot", "publish"]], ["Library और Settings", ["library", "settings", "account", "api", "users", "status"]]];
 export function learnPageHtml() {
   return `<div class="lrn-search"><input id="lrn-q" type="search" placeholder="खोजें: जैसे “captions”, “आवाज़”, “SRT”, “montage”…" autocomplete="off"></div>

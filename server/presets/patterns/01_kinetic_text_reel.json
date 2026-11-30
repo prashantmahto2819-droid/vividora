@@ -1,0 +1,23 @@
+{
+  "id": "kinetic_text_reel",
+  "name": "Kinetic Text Reel",
+  "description": "हिंदी motivational / shayari reel — बड़े, उछलते शब्द, धीमा गहरा music, आख़िर में follow CTA। 9:16, लगभग 25 सेकंड। (Hindi motivational / shayari reel with kinetic words.)",
+  "category": "motivation",
+  "engine": "revideo",
+  "size": "9:16",
+  "target_seconds": 25,
+  "language": "hi",
+  "voice": {"preset": "hi_rohit_deep", "speed": 0.95},
+  "structure": [
+    {"role": "hook", "scene_type": "kinetic_text", "max_words": 8, "duration_hint": 3.0},
+    {"role": "line_1", "scene_type": "kinetic_text", "max_words": 12, "duration_hint": 4.0},
+    {"role": "line_2", "scene_type": "kinetic_text", "max_words": 12, "duration_hint": 4.0},
+    {"role": "line_3", "scene_type": "kinetic_text", "max_words": 12, "duration_hint": 4.0},
+    {"role": "punchline", "scene_type": "title_card", "max_words": 8, "duration_hint": 4.5},
+    {"role": "cta", "scene_type": "cta", "max_words": 6, "duration_hint": 3.0}
+  ],
+  "style": {"caption_style": "center-big", "highlight_color": "#FFD400", "font": "Baloo2", "transitions": "fade", "callout_style": "none"},
+  "music": {"mood": "emotional", "ducking": true},
+  "brand_kit": null,
+  "prompt_hints": "सरल, दिल को छूने वाली हिंदी (देवनागरी में) लिखें। पहली line सवाल या चौंकाने वाली बात हो जो 2 सेकंड में रोक ले। हर line छोटी, बोलने लायक, तुकबंदी हो तो अच्छा। हर line में 1–2 सबसे ज़रूरी शब्द *ऐसे* highlight करें। कोई नकली quote किसी मशहूर व्यक्ति के नाम पर न डालें। आख़िर में 'ऐसी और बातों के लिए follow करें' जैसा छोटा CTA।"
+}

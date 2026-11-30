@@ -1,0 +1,28 @@
+{
+  "id": "explainer",
+  "name": "Explainer",
+  "description": "समझाने वाली वीडियो (Dhruv Rathee-style): तगड़ा hook, title card, आँकड़ों का chart, बातें callouts से, तस्वीरें, आख़िर में निष्कर्ष और CTA। 16:9, लगभग 75 सेकंड (60–90)। (Data-driven explainer with hook, title, chart, callouts, CTA.)",
+  "category": "explainer",
+  "engine": "revideo",
+  "size": "16:9",
+  "target_seconds": 75,
+  "language": "hi",
+  "voice": {"preset": "hi_aman_story", "speed": 1.05},
+  "structure": [
+    {"role": "hook", "scene_type": "kinetic_text", "max_words": 14, "duration_hint": 5.0},
+    {"role": "title", "scene_type": "title_card", "max_words": 8, "duration_hint": 3.5},
+    {"role": "context", "scene_type": "image_kenburns", "max_words": 30, "duration_hint": 8.0},
+    {"role": "data", "scene_type": "chart", "max_words": 30, "duration_hint": 8.0},
+    {"role": "point_1", "scene_type": "callout", "max_words": 25, "duration_hint": 7.0},
+    {"role": "point_1_visual", "scene_type": "image_kenburns", "max_words": 25, "duration_hint": 6.0},
+    {"role": "point_2", "scene_type": "callout", "max_words": 25, "duration_hint": 7.0},
+    {"role": "point_2_visual", "scene_type": "video_clip", "max_words": 25, "duration_hint": 6.0},
+    {"role": "point_3", "scene_type": "callout", "max_words": 25, "duration_hint": 7.0},
+    {"role": "conclusion", "scene_type": "kinetic_text", "max_words": 20, "duration_hint": 6.0},
+    {"role": "cta", "scene_type": "cta", "max_words": 10, "duration_hint": 4.0}
+  ],
+  "style": {"caption_style": "hormozi", "highlight_color": "#FFD400", "font": "Mukta", "transitions": "slide", "callout_style": "arrow"},
+  "music": {"mood": "curious", "ducking": true},
+  "brand_kit": null,
+  "prompt_hints": "बोलचाल की हिंदी (Hinglish शब्द ठीक हैं), जैसे दोस्त को समझा रहे हों। Hook में एक चौंकाने वाला सवाल या आँकड़ा। Chart के लिए 3–6 असली आँकड़े दें (labels, values, unit) — सिर्फ़ वही जो पक्के हों; न हों तो chart की जगह callout रखें। हर point: दावा → सबूत/उदाहरण → इसका मतलब। दोनों पक्ष दिखाएँ, एकतरफ़ा प्रचार नहीं। आख़िर में एक लाइन का निष्कर्ष और 'आपकी क्या राय है? comment करें' जैसा CTA। हर visual scene के लिए English image/video search query दें।"
+}

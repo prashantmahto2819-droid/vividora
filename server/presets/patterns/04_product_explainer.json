@@ -1,0 +1,27 @@
+{
+  "id": "product_explainer",
+  "name": "Product Explainer",
+  "description": "Product दिखाना और समझाना: hook, product की photo/clip पर हर हिस्से (part) के callouts, फ़ायदे, फिर कीमत/CTA। 9:16, लगभग 45 सेकंड। 3D model (.glb) पर घूमता product बाद में जुड़ेगा — अभी photo / video clip इस्तेमाल होते हैं। (Product explainer: hook, part callouts over images / clips, benefits, CTA. 3D model support comes later.)",
+  "category": "product",
+  "engine": "revideo",
+  "size": "9:16",
+  "target_seconds": 45,
+  "language": "hi",
+  "voice": {"preset": "hi_divya_energetic", "speed": 1.05},
+  "structure": [
+    {"role": "hook", "scene_type": "kinetic_text", "max_words": 10, "duration_hint": 3.0},
+    {"role": "product_reveal", "scene_type": "video_clip", "max_words": 14, "duration_hint": 4.0},
+    {"role": "part_1", "scene_type": "callout", "max_words": 14, "duration_hint": 4.0},
+    {"role": "part_1_visual", "scene_type": "image_kenburns", "max_words": 14, "duration_hint": 4.0},
+    {"role": "part_2", "scene_type": "callout", "max_words": 14, "duration_hint": 4.0},
+    {"role": "part_2_visual", "scene_type": "video_clip", "max_words": 14, "duration_hint": 4.0},
+    {"role": "part_3", "scene_type": "callout", "max_words": 14, "duration_hint": 4.0},
+    {"role": "benefits", "scene_type": "kinetic_text", "max_words": 20, "duration_hint": 6.0},
+    {"role": "price_offer", "scene_type": "lower_third", "max_words": 10, "duration_hint": 4.0},
+    {"role": "cta", "scene_type": "cta", "max_words": 8, "duration_hint": 4.0}
+  ],
+  "style": {"caption_style": "wordbox", "highlight_color": "#00E5FF", "font": "Poppins", "transitions": "fade", "callout_style": "circle"},
+  "music": {"mood": "upbeat", "ducking": true},
+  "brand_kit": null,
+  "prompt_hints": "Hook में ग्राहक की समस्या बोलें, product का नाम नहीं। हर part callout: हिस्से का नाम + वह क्या करता है (एक line)। Benefits में 3 फ़ायदे, features नहीं ('आपका समय बचे' > '2000W motor')। सिर्फ़ वही दावे लिखें जो notes / product जानकारी में दिए हों — कोई नकली rating, review या 'नंबर 1' दावा नहीं। कीमत / offer notes में हो तभी लिखें। CTA में ख़रीदने / call / WhatsApp का साफ़ तरीका। Visual scenes में user की product photo / clip इस्तेमाल हो — library item न हो तो English search query दें।"
+}

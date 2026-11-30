@@ -1,0 +1,29 @@
+{
+  "id": "top5_listicle",
+  "name": "Top-5 Listicle",
+  "description": "'Top 5 …' वाली वीडियो: hook, फिर 5 से 1 तक गिनती — हर नंबर पर title card और तस्वीर, आख़िर में CTA। 9:16, लगभग 50 सेकंड। (Top-5 countdown list.)",
+  "category": "listicle",
+  "engine": "revideo",
+  "size": "9:16",
+  "target_seconds": 50,
+  "language": "hi",
+  "voice": {"preset": "hi_rohit_energetic", "speed": 1.1},
+  "structure": [
+    {"role": "hook", "scene_type": "kinetic_text", "max_words": 12, "duration_hint": 3.5},
+    {"role": "item_5_title", "scene_type": "title_card", "max_words": 6, "duration_hint": 2.0},
+    {"role": "item_5", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "item_4_title", "scene_type": "title_card", "max_words": 6, "duration_hint": 2.0},
+    {"role": "item_4", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "item_3_title", "scene_type": "title_card", "max_words": 6, "duration_hint": 2.0},
+    {"role": "item_3", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "item_2_title", "scene_type": "title_card", "max_words": 6, "duration_hint": 2.0},
+    {"role": "item_2", "scene_type": "image_kenburns", "max_words": 18, "duration_hint": 5.0},
+    {"role": "item_1_title", "scene_type": "title_card", "max_words": 6, "duration_hint": 2.5},
+    {"role": "item_1", "scene_type": "video_clip", "max_words": 22, "duration_hint": 6.0},
+    {"role": "cta", "scene_type": "cta", "max_words": 8, "duration_hint": 3.5}
+  ],
+  "style": {"caption_style": "pop", "highlight_color": "#FF6A00", "font": "Mukta", "transitions": "slide", "callout_style": "pill"},
+  "music": {"mood": "energetic", "ducking": true},
+  "brand_kit": null,
+  "prompt_hints": "Hook: 'नंबर 1 देखकर आप हैरान रह जाएँगे' जैसा curiosity वाला वादा, पर झूठा नहीं। गिनती 5 → 1, सबसे दमदार चीज़ नंबर 1 पर। हर title card: '#5 — नाम' जैसा छोटा। हर item पर 1 रोचक तथ्य + 1 वजह कि यह list में क्यों है। तथ्य पक्के हों; अंदाज़ा हो तो 'माना जाता है' लिखें। हर item के लिए English image search query। CTA: 'आपका नंबर 1 कौन सा है? comment करें'।"
+}

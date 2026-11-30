@@ -158,6 +158,8 @@ def create_app() -> Starlette:
     api_routes += saas_api.routes  # plans / usage / Razorpay / admin (inert without SAAS_MODE)
     from .api import templates_api
     api_routes += templates_api.routes  # template studio, ad templates, trend research
+    from .api import patterns_api
+    api_routes += patterns_api.routes  # Pattern Library: reusable video recipes (structure, style, voice, engine)
     from .api import chars_api
     api_routes += chars_api.routes  # Character Studio (2D rigs, scenes, storyboards → explainer)
     from .api import chars3d_api
