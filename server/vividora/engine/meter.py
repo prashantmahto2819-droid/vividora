@@ -25,6 +25,8 @@ PRICES: dict[str, tuple[str, float, str, str]] = {
     "runpod_tts": ("PRICE_RUNPOD_TTS_1K", 0.05, "1000 chars", "RunPod voice (MiniMax)"),
     "runpod_tts_sec": ("PRICE_RUNPOD_TTS_SEC", 0.001, "audio-second", "RunPod voice (Chatterbox)"),
     "runpod_video": ("PRICE_RUNPOD_VIDEO_SEC", 0.02, "video-second", "AI video (RunPod)"),
+    "llm_claude": ("PRICE_LLM_CLAUDE_CALL", 0.005, "call", "Claude (AI लिखना / सोचना)"),
+    "llm_gemini": ("PRICE_LLM_GEMINI_CALL", 0.001, "call", "Gemini paid (AI लिखना / सोचना)"),
 }
 
 
