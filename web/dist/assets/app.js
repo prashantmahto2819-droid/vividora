@@ -5,8 +5,11 @@ import * as TH from "./thumbs.js";
 import * as VO from "./voice.js";
 import * as CHS from "./chars.js";
 import * as SCN from "./scenes.js";
+import * as PAT from "./patterns.js";
 import * as TL from "./tools.js";
 import * as LRN from "./learn.js";
+import * as RP from "./refpattern.js";
+import * as CAL from "./calendar.js";
 // 3D Studio (characters / scenes): lazy — three.js (~700 KB) only loads when the page opens
 const C3D = { mod: null, async mount(kind, root, ctx) { const ui = await import("./chars3d-ui.js"); const sc = await import("./scenes3d.js"); this.mod = { ui, sc }; return kind === "scenes3d" ? sc.mountScenes(root, ctx) : ui.mountStudio(root, ctx); },
   unmount() { this.mod?.ui.unmountStudio(); this.mod?.sc.unmountScenes(); } };
@@ -94,7 +97,7 @@ function toast(msg, ms = 2600) {
 // ---------- routing ----------
 function parseRoute() {
   const full = location.hash.replace(/^#/, "") || "/"; const [p, qs] = full.split("?");
-  const [, kind, id] = p.match(/^\/(projects|users|status|new|settings|plan|analytics|record|library|thumbs|templates|publish|trends|help|account|compress|billing|admin|signup|forgot|reset|characters3d|scenes3d|characters|scenes|copilot|yt-shorts|documentary|voicestudio|image3d|api)?\/?([^/]*)/) || [];
+  const [, kind, id] = p.match(/^\/(projects|users|status|new|settings|plan|analytics|record|library|thumbs|templates|patterns|publish|trends|help|account|compress|billing|admin|signup|forgot|reset|characters3d|scenes3d|characters|scenes|copilot|yt-shorts|documentary|voicestudio|image3d|api|ref-pattern|calendar)?\/?([^/]*)/) || [];
   return { kind: kind || "home", id, q: new URLSearchParams(qs || "") };
 }
 function go(path) { location.hash = path; }
@@ -150,14 +153,14 @@ function schedulePoll() {
   if (busy || anyBusy || compBusy || ytBusy || S.route.kind === "status") S.poll = setTimeout(() => load().then(renderSoft), busy || compBusy || ytBusy ? 2500 : 6000);
 }
 // a background poll must never wipe a form someone is filling in: the upload/montage page keeps chosen files in memory
-function renderSoft() { if ((document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) || $("#pmenu") || ["thumbs", "new", "record", "templates", "characters", "scenes", "characters3d", "scenes3d", "voicestudio", "image3d", "api", "documentary"].includes(S.route.kind) || $("[data-keep]")) { schedulePoll(); return; } render(); }
+function renderSoft() { if ((document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) || $("#pmenu") || ["thumbs", "new", "record", "templates", "patterns", "characters", "scenes", "characters3d", "scenes3d", "voicestudio", "image3d", "api", "documentary", "calendar"].includes(S.route.kind) || $("[data-keep]")) { schedulePoll(); return; } render(); }
 
 // ---------- shell: left nav, mobile top bar + tab bar ----------
 // Sidebar, grouped by what you are doing. Every section folds (click its name); the one you are in is always open.
 const NAV = [
   [null, [["home", "#/", "home", "Home"], ["projects", "#/projects", "grid", "Projects"]]],
   ["वीडियो बनाएँ", [["record", "#/record", "rec", "Record", 1], ["edit", "#/new?quick=1", "film", "Timeline Editor", 1], ["new", "#/new", "upload", "Upload", 1], ["montage", "#/new?type=montage", "music", "Montage", 1], ["yt-shorts", "#/yt-shorts", "film", "YT → Shorts", 1], ["documentary", "#/documentary", "film", "Auto Documentary", 1], ["compress", "#/compress", "zip", "Compress", 1]]],
-  ["Design · आवाज़ · 3D", [["thumbs", "#/thumbs", "image", "Thumbnails"], ["templates", "#/templates", "image", "Templates"], ["voicestudio", "#/voicestudio", "music", "Voice Studio (TTS)", 1], ["characters", "#/characters", "person", "Characters", 1], ["scenes", "#/scenes", "clap", "Scenes", 1], ["characters3d", "#/characters3d", "cube", "3D Studio", 1], ["image3d", "#/image3d", "cube", "Image → 3D (.glb)", 1]]],
+  ["Design · आवाज़ · 3D", [["thumbs", "#/thumbs", "image", "Thumbnails"], ["templates", "#/templates", "image", "Templates"], ["patterns", "#/patterns", "film", "Pattern Library", 1], ["ref-pattern", "#/ref-pattern", "search", "Video से Pattern", 1], ["calendar", "#/calendar", "send", "Content Calendar", 1], ["voicestudio", "#/voicestudio", "music", "Voice Studio (TTS)", 1], ["characters", "#/characters", "person", "Characters", 1], ["scenes", "#/scenes", "clap", "Scenes", 1], ["characters3d", "#/characters3d", "cube", "3D Studio", 1], ["image3d", "#/image3d", "cube", "Image → 3D (.glb)", 1]]],
   ["Channel बढ़ाएँ", [["plan", "#/plan", "bulb", "Plan"], ["trends", "#/trends", "trend", "Trends"], ["analytics", "#/analytics", "chart", "Analytics"], ["dashboard", "#/dashboard", "grid", "Dashboard"], ["copilot", "#/copilot", "pulse", "Copilot"], ["publish", "#/publish", "send", "Publish"]]],
   ["Library & Brand", [["library", "#/library", "lib", "Library"], ["settings", "#/settings", "tv", "Channels & Brand"]]],
   ["Settings", [["account", "#/account", "gear", "Account & Security"], ["api", "#/api", "gear", "API & Keys", 1], ["users", "#/users", "tv", "Users", 2], ["status", "#/status", "pulse", "Status"], ["help", "#/help", "help", "सीखें (Tutorials)"]]],
@@ -267,15 +270,15 @@ function render() {
     return;
   }
   app.dataset.mode = "shell"; ED.unmount();
-  const views = { characters: CHS.view, scenes: SCN.view, compress: compressView, templates: templatesView, new: newView, users: usersView, status: statusView, settings: settingsView, plan: planView, analytics: analyticsView, dashboard: dashboardView, copilot: copilotView, library: libraryView,
-                  thumbs: thumbsPickView, publish: publishView, trends: trendsView, help: helpView, account: accountView, billing: billingView, admin: adminView, "yt-shorts": ytShortsView, voicestudio: TL.voiceView, image3d: TL.glbView, api: TL.apiView, documentary: TL.docView };
+  const views = { characters: CHS.view, scenes: SCN.view, patterns: PAT.view, compress: compressView, templates: templatesView, new: newView, users: usersView, status: statusView, settings: settingsView, plan: planView, analytics: analyticsView, dashboard: dashboardView, copilot: copilotView, library: libraryView,
+                  thumbs: thumbsPickView, publish: publishView, trends: trendsView, help: helpView, account: accountView, billing: billingView, admin: adminView, "yt-shorts": ytShortsView, voicestudio: TL.voiceView, image3d: TL.glbView, api: TL.apiView, documentary: TL.docView, "ref-pattern": RP.view, calendar: CAL.view };
   const main = detail ? (S.project ? projectView(S.project) : `<div class="empty"><p>यह project नहीं मिला — शायद हटा दिया गया है।</p><a class="btn" href="#/projects">सभी projects</a></div>`) : r.kind === "projects" ? projectsView() : (views[r.kind] || homeView)();
-  app.innerHTML = shellHTML(main, ["home", "projects", "thumbs", "publish", "library", "help", "trends", "templates"].includes(r.kind) && !detail);
+  app.innerHTML = shellHTML(main, ["home", "projects", "thumbs", "publish", "library", "help", "trends", "templates", "patterns"].includes(r.kind) && !detail);
   bindShell();
   const binds = { new: bindNew, users: bindUsers, settings: bindSettings, plan: bindPlan, analytics: bindAnalytics, dashboard: bindDashboard, copilot: bindCopilot, library: bindLibrary, home: bindHome,
-                  publish: bindPublish, trends: bindTrends, account: bindAccount, thumbs: bindCards, compress: bindCompress, templates: bindTemplates, billing: bindBilling, admin: bindAdmin, characters: () => CHS.bind({ S, api, toast, go }), scenes: () => SCN.bind({ S, api, toast, go }), "yt-shorts": bindYtShorts, voicestudio: () => TL.voiceBind({ S, api, toast, go }), image3d: () => TL.glbBind({ S, api, toast, go }), api: () => TL.apiBind({ S, api, toast, go }), help: () => { LRN.learnPageBind(); fetch("/api/app-links").then((r) => r.json()).then((d) => { const b = $("#help-apps"); if (!b) return;
+                  publish: bindPublish, trends: bindTrends, account: bindAccount, thumbs: bindCards, compress: bindCompress, templates: bindTemplates, billing: bindBilling, admin: bindAdmin, characters: () => CHS.bind({ S, api, toast, go }), patterns: () => PAT.bind({ S, api, toast, go }), scenes: () => SCN.bind({ S, api, toast, go }), "yt-shorts": bindYtShorts, voicestudio: () => TL.voiceBind({ S, api, toast, go }), image3d: () => TL.glbBind({ S, api, toast, go }), api: () => TL.apiBind({ S, api, toast, go }), help: () => { LRN.learnPageBind(); fetch("/api/app-links").then((r) => r.json()).then((d) => { const b = $("#help-apps"); if (!b) return;
       b.innerHTML = `<section class="card" style="margin-top:1.2rem"><div class="card-h"><h2>📱 App की तरह चलाएँ</h2></div><p class="small muted">Computer (Chrome / Edge): address bar के दाएँ कोने में ⊕ “Install”। Android: menu ⋮ → “Add to Home screen”। iPhone (Safari): Share → “Add to Home Screen”।</p>
-        <div class="row" style="flex-wrap:wrap;gap:.5rem">${d.windows ? `<a class="btn small" href="${esc(d.windows)}" target="_blank" rel="noopener">🪟 Windows app download (.exe)</a>` : ""}${d.android ? `<a class="btn small" href="${esc(d.android)}" target="_blank" rel="noopener">🤖 Android app download (.apk)</a>` : ""}</div></section>`; }).catch(() => {}); }, documentary: () => TL.docBind({ S, api, toast, go }) };
+        <div class="row" style="flex-wrap:wrap;gap:.5rem">${d.windows ? `<a class="btn small" href="${esc(d.windows)}" target="_blank" rel="noopener">🪟 Windows app download (.exe)</a>` : ""}${d.android ? `<a class="btn small" href="${esc(d.android)}" target="_blank" rel="noopener">🤖 Android app download (.apk)</a>` : ""}</div></section>`; }).catch(() => {}); }, documentary: () => TL.docBind({ S, api, toast, go }), "ref-pattern": () => RP.bind({ S, api, toast, go }), calendar: () => CAL.bind({ S, api, toast, go }) };
   if (detail) { if (S.project) bindProject(S.project); } else if (r.kind === "projects") bindProjects(); else (binds[r.kind] || (() => {}))();
 }
 

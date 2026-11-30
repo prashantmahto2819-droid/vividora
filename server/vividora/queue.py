@@ -65,7 +65,7 @@ def touch_worker(c, name: str, kinds: list[str], info: dict | None = None) -> No
 
 # ── Priority tiers ──────────────────────────────────────────────────────────
 
-HEAVY = ('render', 'montage', 'matte', 'dub', 'compress')
+HEAVY = ('render', 'montage', 'matte', 'dub', 'compress', 'pattern_video')
 FAST  = ('prepare', 'autocut', 'shorts_plan', 'publish', 'thumbnail', 'beat_plan',
          'trendtpl', 'retention')
 
@@ -120,7 +120,7 @@ def claim(c, kinds: list[str], worker: str) -> dict | None:
         # tier 0: urgent (re-transcribe with range)
         "(j.kind = 'transcribe' AND json_extract(j.payload, '$.range') IS NOT NULL) DESC, "
         # tier 1: fast pipeline steps before heavy
-        "CASE WHEN j.kind IN ('render','montage','matte','dub','compress') THEN 2 ELSE 1 END, "
+        "CASE WHEN j.kind IN ('render','montage','matte','dub','compress','pattern_video') THEN 2 ELSE 1 END, "
         "j.created_at "
         "LIMIT 200",
         [*kinds, now]))

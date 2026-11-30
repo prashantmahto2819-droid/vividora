@@ -234,7 +234,7 @@ def _montage_quality(preset: dict, quality: str | None, size: str | None = None)
     return preset, env
 
 
-HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe"}
+HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "pattern_video"}
 
 
 def _x264_preset(p: dict) -> str | None:
@@ -394,6 +394,11 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             if effects.get("_cutout_missing"):
                 qa_warn = qa_warn + [f"{len(effects['_cutout_missing'])} overlay का cutout अभी नहीं बना — वह पूरा clip दिखा"]
             return {"files": files, "duration": out["duration"], "warnings": out["warnings"] + dub_warn + qa_warn}
+
+        if kind == "pattern_video":
+            # topic + pattern → scene JSON (AI) → voice → word timings → brand / music → render (engine/pattern_pipeline.py)
+            from ..engine import pattern_pipeline
+            return pattern_pipeline.handle_job(client, job, tmp / "pattern", on_progress=_progress(client, job["id"]))
 
         if kind == "explainer":
             # Character Studio 2D: storyboard → voices + scene backgrounds (the main video) + lip-synced
@@ -646,6 +651,10 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
                                 max_len=float(o.get("max_len", 58)), language=project.get("language", "hi"))
             return {"clips": clips}
 
+        if kind == "ref_pattern":   # reference video → pattern draft (engine/refpattern.py)
+            from ..engine import refpattern
+            return refpattern.run_job(client, job["payload"], tmp, _progress(client, job["id"]))
+
         if kind == "yt_shorts":
             from ..engine import ytshorts
             pl = job["payload"]
@@ -792,7 +801,7 @@ def main() -> None:
     base = os.getenv("API_URL", "http://127.0.0.1:8000")
     token = os.getenv("WORKER_TOKEN", "dev-worker-token")
     name = os.getenv("WORKER_NAME", f"cpu@{socket.gethostname()}")
-    kinds = ["prepare", "autocut", "render", "shorts_plan", "publish", "montage", "montage_plan", "compress", "explainer", "char3d", "storyboard3d", "yt_shorts"]
+    kinds = ["prepare", "autocut", "render", "shorts_plan", "publish", "montage", "montage_plan", "compress", "explainer", "char3d", "storyboard3d", "yt_shorts", "pattern_video", "ref_pattern"]
     try:
         if not os.getenv("VIVIDORA_MATTE_MOCK"):
             import onnxruntime  # noqa: F401

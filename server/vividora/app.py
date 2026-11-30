@@ -92,6 +92,8 @@ async def _scheduler():
             await run_in_threadpool(radar_job.tick)
             from . import retention_job  # YouTube retention/CTR cache: daily for recent videos (≥ 6 h apart)
             await run_in_threadpool(retention_job.tick)
+            from .engine import pattern_stats  # pattern videos: YouTube numbers at 24 h / 72 h / 7 d → pattern scores
+            await run_in_threadpool(pattern_stats.tick)
             from . import backup  # one SQLite backup per day (DATA_ROOT/backups, pushed to the archive remote)
             if backup.due():
                 await run_in_threadpool(backup.run)
@@ -121,6 +123,21 @@ async def _autopilot_watchdog():
             await run_in_threadpool(autopilot_flow.kick)
         except Exception as e:  # noqa: BLE001
             log.warning("autopilot watchdog: %s", e)
+        await asyncio.sleep(60)
+
+
+async def _calendar_loop():
+    """Every minute: the content calendar starts due pattern runs and follows approved videos to publishing
+    (engine/pattern_calendar.tick; CALENDAR_ENABLED=0 stops the starting part)."""
+    import asyncio
+    from starlette.concurrency import run_in_threadpool
+    from .engine import pattern_calendar
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await run_in_threadpool(pattern_calendar.tick)
+        except Exception as e:  # noqa: BLE001
+            log.warning("content calendar: %s", e)
         await asyncio.sleep(60)
 
 
@@ -154,10 +171,14 @@ def create_app() -> Starlette:
     api_routes += compress_api.routes  # standalone video compressor
     from .api import themes_api
     api_routes += themes_api.routes  # one-click themes
+    from .api import refpattern_api
+    api_routes += refpattern_api.routes  # reference video → pattern draft (before /patterns/{id} routes)
     from .api import saas_api
     api_routes += saas_api.routes  # plans / usage / Razorpay / admin (inert without SAAS_MODE)
     from .api import templates_api
     api_routes += templates_api.routes  # template studio, ad templates, trend research
+    from .api import patterns_api
+    api_routes += patterns_api.routes  # Pattern Library: reusable video recipes (structure, style, voice, engine)
     from .api import chars_api
     api_routes += chars_api.routes  # Character Studio (2D rigs, scenes, storyboards → explainer)
     from .api import chars3d_api
@@ -174,6 +195,8 @@ def create_app() -> Starlette:
     api_routes += rig_api.routes  # cloud-GPU auto-rigging (UniRig)
     from .api import triposr_api
     api_routes += triposr_api.routes  # TripoSR: image → 3D GLB model (self-hosted, localhost:8090)
+    from .api import product3d_api
+    api_routes += product3d_api.routes  # 3D product explainer: model intake, parts rig, shot snapshots
     from .api import voicestudio_api
     api_routes += voicestudio_api.routes  # VoiceStudio: 41-model TTS (self-hosted, localhost:3900)
     from .api import voiceover_api
@@ -181,6 +204,12 @@ def create_app() -> Starlette:
     from .api import documentary_api, keys_api, providers_api, sfx_api, v1_api, visuals_api
     from .api import teams_api
     api_routes += teams_api.routes
+    from .api import pattern_run_api
+    api_routes += pattern_run_api.routes  # topic + pattern → finished video awaiting approval (queue job pattern_video)
+    from .api import pattern_calendar_api
+    api_routes += pattern_calendar_api.routes  # Content Calendar: series of pattern videos on a cadence (approval before publish)
+    from .api import pattern_stats_api
+    api_routes += pattern_stats_api.routes  # reach loop: pattern / hook performance per channel, hook pick at approval
     api_routes += providers_api.routes
     api_routes += keys_api.routes + sfx_api.routes + documentary_api.routes + visuals_api.routes + v1_api.routes  # API keys + public /api/v1 integration API (n8n, Zapier, your own apps)
     routes = [Mount("/api", routes=api_routes), *publish.public_routes]
@@ -280,9 +309,11 @@ def create_app() -> Starlette:
     async def lifespan(app):
         task = asyncio.create_task(_scheduler())
         wd = asyncio.create_task(_autopilot_watchdog())
+        cal = asyncio.create_task(_calendar_loop())
         yield
         task.cancel()
         wd.cancel()
+        cal.cancel()
 
     async def server_error(request: Request, exc: Exception) -> JSONResponse:
         """Catch-all: unhandled exceptions → clean JSON 500, no stack trace leak in production."""

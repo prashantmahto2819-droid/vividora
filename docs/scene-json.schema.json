@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vividora.local/schemas/scene-json/v1.json",
+  "title": "Vividora Scene JSON v1",
+  "description": "One video as an ordered list of scenes. Read by every render engine (revideo, remotion, ffmpeg). Python validator: server/vividora/engine/scenejson.py. Guide: docs/scene-json.md",
+  "type": "object",
+  "required": ["version", "scenes"],
+  "properties": {
+    "version": { "const": 1 },
+    "video": {
+      "type": "object",
+      "properties": {
+        "size": { "enum": ["1080x1920", "1920x1080", "9:16", "16:9", "vertical", "horizontal", "reel", "short", "landscape"], "default": "1080x1920" },
+        "fps": { "enum": [24, 25, 30, 60], "default": 30 },
+        "duration": { "type": "number", "minimum": 0, "description": "Output only: written by the normalizer (sum of scene durations)." },
+        "bg": { "$ref": "#/$defs/color" },
+        "w": { "type": "integer", "description": "Output only." },
+        "h": { "type": "integer", "description": "Output only." },
+        "brand": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "maxLength": 80 },
+            "handle": { "type": "string", "maxLength": 60 },
+            "logo": { "$ref": "#/$defs/asset" },
+            "logo_pos": { "enum": ["tl", "tr", "bl", "br"], "default": "tr" },
+            "colors": {
+              "type": "object",
+              "properties": {
+                "primary": { "$ref": "#/$defs/color" },
+                "secondary": { "$ref": "#/$defs/color" },
+                "accent": { "$ref": "#/$defs/color" },
+                "bg": { "$ref": "#/$defs/color" },
+                "text": { "$ref": "#/$defs/color" }
+              }
+            },
+            "fonts": {
+              "type": "object",
+              "properties": {
+                "heading": { "$ref": "#/$defs/font" },
+                "body": { "$ref": "#/$defs/font" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "properties": {
+        "voice": { "$ref": "#/$defs/asset" },
+        "voice_volume": { "type": "number", "minimum": 0, "maximum": 2, "default": 1 },
+        "voice_duration": { "type": "number", "minimum": 0, "description": "Length of the TTS voice-over in seconds (set by the TTS step)." },
+        "music": { "$ref": "#/$defs/asset" },
+        "music_volume": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.25 },
+        "duck": { "type": "boolean", "default": true },
+        "duck_db": { "type": "number", "minimum": 0, "maximum": 30, "default": 10 },
+        "music_fade_out": { "type": "number", "minimum": 0, "maximum": 10, "default": 1.5 },
+        "fit_to_voice": { "type": "boolean", "default": true }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": { "$ref": "#/$defs/scene" }
+    }
+  },
+  "$defs": {
+    "vec3": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "shot": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string", "maxLength": 80 },
+        "shot": { "enum": ["orbit", "push_in", "slide", "top_down", "static"], "default": "orbit" },
+        "duration": { "type": "number", "minimum": 0.3, "maximum": 30 },
+        "image": { "$ref": "#/$defs/asset", "description": "Snapshot PNG of this shot from the parts editor (FFmpeg fallback)." },
+        "focus": { "$ref": "#/$defs/vec3" },
+        "extent": { "$ref": "#/$defs/vec3" },
+        "radius": { "type": "number", "minimum": 0 },
+        "at": { "type": "number", "description": "Output only: start inside the scene (s)." },
+        "callout": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "maxLength": 60 },
+            "anchor": { "$ref": "#/$defs/vec3" },
+            "anchor2d": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+            "side": { "enum": ["auto", "left", "right"], "default": "auto" }
+          }
+        }
+      }
+    },
+    "color": { "type": "string", "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
+    "asset": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path on the shared volume (/media/…, /data/…), a path relative to /media, or an http(s) URL. No '..'."
+    },
+    "font": {
+      "type": "string",
+      "description": "Bundled family (Mukta, Hind, Baloo2, Poppins, NotoSansDevanagari, Inter, Lora) or a .ttf/.otf asset."
+    },
+    "text": { "type": "string", "maxLength": 400 },
+    "word": {
+      "type": "object",
+      "required": ["w", "t"],
+      "properties": {
+        "w": { "type": "string", "maxLength": 60 },
+        "t": { "type": "number", "minimum": 0, "description": "Seconds from the start of the scene." },
+        "d": { "type": "number", "minimum": 0, "maximum": 30 },
+        "e": { "type": "boolean", "description": "Emphasis: always in the highlight colour." },
+        "p": { "type": "integer", "description": "Output only: page (group of words shown together)." }
+      }
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "anim": { "enum": ["pop", "fade", "slide_up", "typewriter", "zoom", "none"] },
+        "position": { "enum": ["top", "center", "bottom"] },
+        "size": { "enum": ["s", "m", "l", "xl"] },
+        "color": { "$ref": "#/$defs/color" },
+        "highlight": { "$ref": "#/$defs/color" },
+        "align": { "enum": ["left", "center", "right"] },
+        "per_page": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "box": { "type": "boolean" },
+        "font": { "$ref": "#/$defs/font" },
+        "font_px": { "type": "integer", "description": "Output only." }
+      }
+    },
+    "bg": {
+      "type": "object",
+      "properties": {
+        "color": { "$ref": "#/$defs/color" },
+        "gradient": { "type": "array", "items": { "$ref": "#/$defs/color" }, "minItems": 2, "maxItems": 2 },
+        "image": { "$ref": "#/$defs/asset" },
+        "video": { "$ref": "#/$defs/asset" },
+        "dim": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "enum": ["kinetic_text", "title_card", "image_kenburns", "video_clip", "callout", "chart", "lower_third", "cta", "model3d"] },
+        "duration": { "type": "number", "minimum": 0.1, "description": "Seconds; clamped to 0.5–30 by the normalizer." },
+        "text": { "$ref": "#/$defs/text" },
+        "sub": { "type": "string", "maxLength": 200 },
+        "words": { "type": "array", "maxItems": 120, "items": { "$ref": "#/$defs/word" } },
+        "style": { "$ref": "#/$defs/style" },
+        "bg": { "$ref": "#/$defs/bg" },
+        "image": { "$ref": "#/$defs/asset" },
+        "zoom": { "enum": ["in", "out"] },
+        "pan": { "enum": ["none", "left", "right", "up", "down"] },
+        "video": { "$ref": "#/$defs/asset" },
+        "start": { "type": "number", "minimum": 0 },
+        "mute": { "type": "boolean" },
+        "chart": {
+          "type": "object",
+          "required": ["values"],
+          "properties": {
+            "kind": { "enum": ["bar", "line"] },
+            "labels": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+            "values": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "type": "number" } },
+            "unit": { "type": "string", "maxLength": 12 },
+            "title": { "type": "string", "maxLength": 120 }
+          }
+        },
+        "button": { "type": "string", "maxLength": 60 },
+        "transition": { "enum": ["cut", "fade", "slide"] },
+        "at": { "type": "number", "description": "Output only: absolute start time in seconds." },
+        "asset": { "$ref": "#/$defs/asset", "description": "model3d: the 3D model (.glb). Guide: docs/product-3d.md" },
+        "shots": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/shot" }, "description": "model3d: camera shots, played in order; stretched to fill the scene." },
+        "background": { "type": "string", "description": "model3d: studio_dark | industrial | plain | #RRGGBB", "default": "studio_dark" },
+        "lighting": { "enum": ["studio", "soft", "dramatic", "industrial"], "default": "studio" },
+        "frame": { "type": "object", "properties": { "center": { "$ref": "#/$defs/vec3" }, "radius": { "type": "number", "minimum": 0 } }, "description": "model3d: bounding sphere of the whole model (overview shots)." }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "enum": ["kinetic_text", "title_card", "callout", "lower_third", "cta"] } } }, "then": { "required": ["text"] } },
+        { "if": { "properties": { "type": { "const": "model3d" } } }, "then": { "required": ["asset", "shots"] } },
+        { "if": { "properties": { "type": { "const": "image_kenburns" } } }, "then": { "required": ["image"] } },
+        { "if": { "properties": { "type": { "const": "video_clip" } } }, "then": { "required": ["video"] } },
+        { "if": { "properties": { "type": { "const": "chart" } } }, "then": { "required": ["chart"] } }
+      ]
+    }
+  }
+}

@@ -176,7 +176,7 @@ async def support_match(request: Request, user: dict):
         raise ApiError(422, "पहले supporting clips / photos चुनें या upload करें")
     # look inside the clips once (kept in the Library item): a camera file name says nothing, the picture does
     seen_new = 0
-    if d.get("use_ai", True) and llm.available() in ("gemini", "claude"):
+    if d.get("use_ai", True) and llm.vision_available():
         rows = {c["id"]: db.get("library", c["id"]) for c in clips}
         need = [c for c in clips if not (rows[c["id"]].get("meta") or {}).get("ai_seen")]
 

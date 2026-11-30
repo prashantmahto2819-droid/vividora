@@ -1,0 +1,35 @@
+{
+  "name": "vividora-render-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vividora render sidecar: scene JSON v1 -> mp4 with Revideo (default, MIT) or Remotion (owner only, see docs/render-engines.md)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "dry": "RENDER_DRY_RUN=1 node server.mjs",
+    "check": "node --check server.mjs && node --check lib/jobs.mjs && node --check lib/assets.mjs && node --check lib/audio.mjs && node --check lib/engines.mjs && node --check lib/model3d.mjs && node --check model3d/player.mjs"
+  },
+  "dependencies": {
+    "@revideo/2d": "^0.11.0",
+    "@revideo/core": "^0.11.0",
+    "@revideo/ffmpeg": "^0.11.0",
+    "@revideo/renderer": "^0.11.0",
+    "@revideo/vite-plugin": "^0.11.0",
+    "puppeteer-core": "^24.0.0"
+  },
+  "optionalDependencies": {
+    "@remotion/bundler": "4.0.487",
+    "@remotion/renderer": "4.0.487",
+    "remotion": "4.0.487",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.6.0"
+  }
+}

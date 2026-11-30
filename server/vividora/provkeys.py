@@ -31,6 +31,25 @@ CATALOG: list[dict[str, Any]] = [
      "use": "script, titles, plan, visuals के prompt, documentary, copilot", "link": "https://aistudio.google.com/apikey"},
     {"env": "ANTHROPIC_API_KEY", "group": "ai", "label": "Anthropic (Claude)", "secret": True,
      "use": "Gemini की जगह / साथ में — वही काम", "link": "https://console.anthropic.com/settings/keys"},
+    {"env": "IOCP_URL", "group": "ai", "label": "IOCP (अपना AI studio) का पता", "secret": False,
+     "use": "आपका अपना AI studio (OpenAI जैसा API) — chain में सबसे पहले, मुफ़्त", "link": "", "placeholder": "https://iocp.yourdomain.com"},
+    {"env": "IOCP_API_KEY", "group": "ai", "label": "IOCP API key", "secret": True,
+     "use": "IOCP studio की key (Authorization: Bearer …)", "link": ""},
+    {"env": "IOCP_MODEL", "group": "ai", "label": "IOCP model", "secret": False,
+     "use": "खाली = auto (studio खुद सबसे अच्छा model चुनता है)", "link": "", "placeholder": "auto"},
+    {"env": "LLM_ORDER", "group": "ai", "label": "AI providers का क्रम", "secret": False,
+     "use": "किस क्रम में पूछें — एक fail हो तो अगला। खाली = iocp,gemini,claude,ollama", "link": "", "placeholder": "iocp,gemini,claude,ollama"},
+    {"env": "LLM_IOCP", "group": "ai", "label": "IOCP चालू / बंद", "secret": False, "choices": {"on": "चालू", "off": "बंद"},
+     "use": "बंद = पता भरा होने पर भी IOCP से नहीं पूछेगा", "link": ""},
+    {"env": "LLM_GEMINI", "group": "ai", "label": "Gemini चालू / बंद", "secret": False, "choices": {"on": "चालू", "off": "बंद"},
+     "use": "बंद = key होने पर भी Gemini से नहीं पूछेगा (तस्वीरें देखना भी बंद)", "link": ""},
+    {"env": "LLM_CLAUDE", "group": "ai", "label": "Claude चालू / बंद", "secret": False, "choices": {"on": "चालू", "off": "बंद"},
+     "use": "बंद = key होने पर भी Claude (paid) से नहीं पूछेगा", "link": ""},
+    {"env": "LLM_OLLAMA", "group": "ai", "label": "Ollama चालू / बंद", "secret": False, "choices": {"on": "चालू", "off": "बंद"},
+     "use": "बंद = OLLAMA_URL होने पर भी अपने computer वाले model से नहीं पूछेगा", "link": ""},
+    {"env": "GEMINI_BILLING", "group": "ai", "label": "Gemini billing (paid) है?", "secret": False,
+     "choices": {"off": "नहीं — free tier", "on": "हाँ — billing चालू (खर्च-सीमा लागू)"},
+     "use": "free tier में Google आपका भेजा data सुधार के लिए इस्तेमाल कर सकता है — client का निजी data न भेजें", "link": ""},
     {"env": "CLOUDFLARE_ACCOUNT_ID", "group": "media_ai", "label": "Cloudflare Account ID", "secret": False,
      "use": "AI images (Workers AI) — token के साथ", "link": "https://dash.cloudflare.com/"},
     {"env": "CLOUDFLARE_API_TOKEN", "group": "media_ai", "label": "Cloudflare API token (Workers AI)", "secret": True,
@@ -97,19 +116,25 @@ _SETTINGS = {"PUBLIC_URL": "public_url", "YT_CLIENT_ID": "yt_client_id", "YT_CLI
              "META_APP_ID": "meta_app_id", "META_APP_SECRET": "meta_app_secret",
              "TIKTOK_CLIENT_KEY": "tiktok_client_key", "TIKTOK_CLIENT_SECRET": "tiktok_client_secret"}
 # what a worker process uses itself (AI calls made while a job runs)
-WORKER_ENVS = ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "FAL_KEY", "ELEVENLABS_API_KEY",
+WORKER_ENVS = ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "IOCP_URL", "IOCP_API_KEY", "IOCP_MODEL", "LLM_ORDER", "LLM_IOCP", "LLM_GEMINI",
+               "LLM_CLAUDE", "LLM_OLLAMA", "GEMINI_BILLING", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "FAL_KEY", "ELEVENLABS_API_KEY",
                "TRANSCRIBE_ENGINE", "TRANSCRIBE_AUTO_MIN", "RUNPOD_API_KEY", "RUNPOD_WHISPER_ENDPOINT", "AI_VIDEO_PROVIDER", "SILENCE_ENGINE", "WORD_ALIGN")
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS provider_keys (
   env TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);"""
 
 _base: dict[str, str | None] = {}      # what .env / the container gave us, before the dashboard values
+_written: dict[str, str | None] = {}   # what apply() itself last put into os.environ
 
 
 def _remember_base() -> None:
+    """Remember the environment's own value of every variable. A value that changed since apply() last wrote it was
+    set by someone else (a reloaded .env, a second app in the same process, a test) and becomes the new base — so a
+    later apply() never puts back a stale snapshot taken when the process first started."""
     for env in BY_ENV:
-        if env not in _base:
-            _base[env] = os.environ.get(env) or None
+        cur = os.environ.get(env) or None
+        if env not in _base or (env in _written and cur != _written[env]):
+            _base[env] = cur
 
 
 def _stored() -> dict[str, str]:
@@ -128,6 +153,7 @@ def _stored() -> dict[str, str]:
 
 
 def _put(env: str, value: str | None) -> None:
+    _written[env] = value or None
     if value:
         os.environ[env] = value
     else:
@@ -174,6 +200,18 @@ def clean(env: str, value: Any) -> str:
         if n != n or not (lo <= n <= hi):
             raise ValueError(f"{lo} से {hi} के बीच की संख्या लिखें")
         return str(int(n)) if n == int(n) else str(n)
+    if env == "LLM_ORDER":
+        from .engine.llm import PROVIDERS
+        names = [x.strip().lower() for x in v.split(",") if x.strip()]
+        bad = [x for x in names if x not in PROVIDERS]
+        if not names or bad or len(set(names)) != len(names):
+            raise ValueError("comma से अलग नाम लिखें, हर नाम एक बार: " + ",".join(PROVIDERS))
+        return ",".join(names)
+    if env == "IOCP_URL":
+        v = v.rstrip("/")
+        if not (v.startswith("https://") or v.startswith("http://")) or " " in v or len(v) < 10:
+            raise ValueError("पूरा पता लिखें, जैसे https://iocp.yourdomain.com")
+        return v
     if env == "PUBLIC_URL":
         v = v.rstrip("/")
         if not (v.startswith("https://") or v.startswith("http://")) or " " in v or len(v) < 11:
