@@ -1,6 +1,7 @@
 // Pattern Library — reusable video recipes: structure (scene types in order), style, voice, music, brand kit, engine.
 // #/patterns = grid, #/patterns/<id> = detail / edit form + "बनाएँ" (run) box. Built-ins are read-only: clone to edit.
 // API: /api/patterns (patterns_api.py); run: POST /api/patterns/<id>/run (pattern_run_api.py, another module).
+import * as PST from "./pattern-stats.js";
 let ctx = null;
 const PT = { data: null, cur: null, dirty: false, q: "", cat: "", run: { topic: "", notes: "", channel: "" }, last: null, busy: false };
 
@@ -67,6 +68,7 @@ const pid = () => ctx.S.route.id ? decodeURIComponent(ctx.S.route.id) : "";
 
 async function load() {
   try { PT.data = await ctx.api("GET", "/patterns"); } catch (e) { root().innerHTML = `<div class="pt-note err">${esc(e.message)}</div>`; return; }
+  PST.mount(ctx, $("#pt-root"), pid());   // 📈 Performance box (pattern-stats.js), below the grid / detail
   if (pid()) {
     const p = PT.data.patterns.find((x) => x.id === pid());
     if (!p) { root().innerHTML = `<div class="empty"><p>यह pattern नहीं मिला — शायद हटा दिया गया है।</p><a class="btn" href="#/patterns">सभी patterns</a></div>`; return; }

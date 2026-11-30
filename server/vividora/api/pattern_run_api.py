@@ -86,13 +86,24 @@ def build_payload(c, project: dict, pattern: dict, user: dict, data: dict, engin
             "brand": {k: brand[k] for k in ("primary", "highlight", "secondary", "accent", "font", "name", "handle", "watermark_pos")
                       if brand.get(k)},
             "logo": logo, "music": music, "engine": engine, "label": LABEL,
+            "reach_hint": _reach_hint(project, pattern),
+            **({"hook_variants_n": int(data["hook_variants"])} if str(data.get("hook_variants") or "").isdigit() else {}),
             "user": {"id": user["id"], "role": user.get("role"), "workspace_id": user["workspace_id"],
                      **({"_api_key": user["_api_key"]} if user.get("_api_key") else {})}}
 
 
+def _reach_hint(project: dict, pattern: dict) -> str:
+    """'What worked on this channel' from published pattern videos (engine/pattern_stats) → a line for the prompt."""
+    try:
+        from ..engine import pattern_stats
+        return pattern_stats.prompt_hint(project["workspace_id"], project.get("channel_id"), pattern.get("id"))
+    except Exception:  # noqa: BLE001 — a hint is optional; never block a run
+        return ""
+
+
 def start_run(user: dict, pattern_id: str, topic: str, *, notes: str | None = None, script: str | None = None,
               channel_id: str | None = None, engine_override: str | None = None, assets: list | None = None,
-              meta: dict | None = None) -> dict:
+              meta: dict | None = None, hook_variants: int | str | None = None) -> dict:
     """Start one pattern video (the route below and the content calendar both call this). Raises ApiError.
     → {job_id, project_id, engine, warnings}. `meta` is merged into the project's meta (e.g. {"calendar": {...}})."""
     topic = str(topic or "").strip()
@@ -106,7 +117,7 @@ def start_run(user: dict, pattern_id: str, topic: str, *, notes: str | None = No
         raise ApiError(404, "pattern नहीं मिला")
     engine, warnings = _engine(pattern, engine_override, user)
     channel_id = channel_id or pattern.get("brand_kit") or None
-    data = {"topic": topic, "notes": notes, "script": script, "assets": assets or []}
+    data = {"topic": topic, "notes": notes, "script": script, "assets": assets or [], "hook_variants": hook_variants}
     from .projects import new_project_row
     with db.tx() as c:
         p = new_project_row(user, {"title": topic[:200], "language": pattern.get("language") or "hi", "kind": "pattern",
@@ -127,7 +138,8 @@ def start_run(user: dict, pattern_id: str, topic: str, *, notes: str | None = No
 async def run(request: Request, user: dict):
     data = await body(request)
     out = start_run(user, request.path_params["pattern_id"], data.get("topic"), notes=data.get("notes"), script=data.get("script"),
-                    channel_id=data.get("channel_id"), engine_override=data.get("engine_override"), assets=data.get("assets"))
+                    channel_id=data.get("channel_id"), engine_override=data.get("engine_override"), assets=data.get("assets"),
+                    hook_variants=data.get("hook_variants"))
     return ok(out, 202)
 
 
@@ -156,10 +168,23 @@ def on_done(c, job: dict, result: dict) -> None:
     warns = [w for w in result.get("warnings") or [] if w]
     run_meta = {**((p.get("meta") or {}).get("pattern_run") or {}), "stage": "ready", "scene": result.get("scene"),
                 "narration": result.get("narration"), "source": result.get("source"), "engine": result.get("engine"),
-                "fell_back": bool(result.get("fell_back")), "warnings": warns, "finished_at": db.now()}
+                "fell_back": bool(result.get("fell_back")), "warnings": warns, "finished_at": db.now(),
+                # reach loop (engine/pattern_stats): hook variants to pick from at approval + which one is rendered
+                "base": result.get("base"), "hook_variants": result.get("hook_variants") or [],
+                "hook_variant": int(result.get("hook_variant") or 0), "rerender": None}
     upd = {"meta": {**(p.get("meta") or {}), "pattern_run": run_meta, "duration": result.get("duration")}, "updated_at": db.now()}
     if (result.get("transcript") or {}).get("segments"):
         upd["transcript"] = result["transcript"]
+    try:   # per-platform title / description / hashtags (offline helpers — no AI call inside the transaction)
+        from ..engine import pattern_pipeline
+        hv = run_meta["hook_variants"]
+        hook = next((str(v.get("scene", {}).get("text") or "") for v in hv if v.get("id") == run_meta["hook_variant"]), "")
+        run_meta["platform_meta"] = pattern_pipeline.platform_metadata(
+            {**p, "meta": upd["meta"], "transcript": upd.get("transcript") or p.get("transcript")},
+            {"size": "16:9" if str(((result.get("scene") or {}).get("video") or {}).get("size")) == "1920x1080" else "9:16"},
+            hook=hook)
+    except Exception:  # noqa: BLE001
+        run_meta["platform_meta"] = {}
     db.update(c, "projects", pid, upd)
     src = {"llm": "AI", "llm_retry": "AI (दूसरी कोशिश)", "heuristic": "सादे नियम"}.get(result.get("source") or "", "")
     note = f"✅ pattern video तैयार ({result.get('engine') or ''}{', ' + src if src else ''}) — देखें और मंज़ूरी दें (code {notify.code_for(pid)})"
