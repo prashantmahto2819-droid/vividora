@@ -22,6 +22,10 @@ services:
       MEDIA_ROOT: /media
       RAW_ROOT: /raw
       ARCHIVE_ROOT: /archive
+      # scene JSON render sidecar (service "render", profile "render") — docs/render-engines.md
+      RENDER_SERVICE_URL: ${RENDER_SERVICE_URL:-http://render:4100}
+      RENDER_SERVICE_TOKEN: ${RENDER_SERVICE_TOKEN:-}
+      REMOTION_ENABLED: ${REMOTION_ENABLED:-0}
     volumes:
       - ${DATA_DIR:-/srv/studio/data}:/data
       - ${MEDIA_DIR:-/srv/studio/media}:/media
@@ -71,6 +75,10 @@ services:
       # takes only the long jobs and the quick worker the short steps.
       WORKER_LANE: ${WORKER_LANE:-all}
       SEGMENT_RENDER: ${SEGMENT_RENDER:-1}
+      # scene JSON renders: Revideo/Remotion in the "render" sidecar, FFmpeg fallback here (docs/render-engines.md)
+      RENDER_SERVICE_URL: ${RENDER_SERVICE_URL:-http://render:4100}
+      RENDER_SERVICE_TOKEN: ${RENDER_SERVICE_TOKEN:-}
+      REMOTION_ENABLED: ${REMOTION_ENABLED:-0}
       SEG_CACHE_GB: ${SEG_CACHE_GB:-20}
     command: ["python", "-m", "vividora.worker.cpu"]
     depends_on:
@@ -112,6 +120,35 @@ services:
     volumes:
       - worker-tmp:/tmp
     profiles: ["quick"]
+
+  # Render sidecar — scene JSON → mp4 with Revideo (default, MIT) or Remotion (owner only, licence!).
+  # Start: docker compose --profile render up -d --build      Guide: docs/render-engines.md
+  render:
+    build:
+      context: .
+      dockerfile: render-service/Dockerfile
+      args:
+        WITH_REMOTION: ${WITH_REMOTION:-0}     # 1 = also install Remotion (only with a licence that fits you)
+    image: vividora/render
+    restart: always
+    environment:
+      PORT: 4100
+      RENDER_SERVICE_TOKEN: ${RENDER_SERVICE_TOKEN:-}
+      REMOTION_ENABLED: ${REMOTION_ENABLED:-0}
+      ASSET_ROOTS: /media,/data,/raw
+      ASSET_BASE: /media
+      OUT_DIR: /media/scene-renders
+      RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-1}
+      REVIDEO_WORKERS: ${REVIDEO_WORKERS:-1}
+      JOB_TIMEOUT_S: ${RENDER_TIMEOUT_S:-1800}
+    volumes:
+      - ${DATA_DIR:-/srv/studio/data}:/data
+      - ${MEDIA_DIR:-/srv/studio/media}:/media
+      - ${RAW_DIR:-/srv/studio/raw}:/raw
+    shm_size: 1gb            # Chrome needs more than Docker's 64 MB /dev/shm
+    cpus: ${RENDER_CPUS:-6}
+    mem_limit: ${RENDER_MEM:-8g}
+    profiles: ["render"]
 
   # Cloudflare Tunnel — Vividora को https://studio.<domain> पर खोलता है (port forward नहीं चाहिए).
   # .env में CLOUDFLARE_TUNNEL_TOKEN डालें, फिर: docker compose --profile tunnel up -d
