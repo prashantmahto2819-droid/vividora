@@ -22,7 +22,7 @@ from ..config import settings
 
 log = logging.getLogger("vividora.voicestudio")
 
-_TIMEOUT = 120  # seconds — TTS on CPU can be slow
+_TIMEOUT = 600  # seconds — one line on a CPU-only server can take minutes (120 was too short: "timed out")
 BUSY_WAIT = 240.0  # seconds to keep retrying while VoiceStudio answers 429 (busy with an earlier line)
 
 
@@ -159,7 +159,13 @@ def synthesise(text: str, model: str | None = None, voice: str | None = None,
             raise RuntimeError(f"VoiceStudio अभी पिछली आवाज़ बनाने में व्यस्त है ({int(BUSY_WAIT // 60)} मिनट इंतज़ार के बाद भी खाली नहीं हुआ) — 1–2 मिनट बाद दोबारा "
                                "कोशिश करें। बार-बार हो तो server पर VoiceStudio को restart करें (अटकी हुई पुरानी request हट जाएगी)।") from e
         raise RuntimeError(f"VoiceStudio TTS error ({e.code}): {err}") from e
+    except TimeoutError as e:
+        raise RuntimeError(f"VoiceStudio ने {_TIMEOUT // 60} मिनट में भी आवाज़ नहीं लौटाई — वह CPU पर अटका या बहुत धीमा है। server पर VoiceStudio को restart करें "
+                           "या ऊपर “आवाज़ कहाँ से बने” में दूसरी (fal.ai) आवाज़ चुनें।") from e
     except urllib.error.URLError as e:
+        if isinstance(e.reason, TimeoutError):
+            raise RuntimeError(f"VoiceStudio ने {_TIMEOUT // 60} मिनट में भी आवाज़ नहीं लौटाई — वह CPU पर अटका या बहुत धीमा है। server पर VoiceStudio को restart करें "
+                               "या ऊपर “आवाज़ कहाँ से बने” में दूसरी (fal.ai) आवाज़ चुनें।") from e
         raise RuntimeError(f"VoiceStudio unreachable: {e.reason}") from e
     if not audio:
         raise RuntimeError("VoiceStudio returned empty audio")
