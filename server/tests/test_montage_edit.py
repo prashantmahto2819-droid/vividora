@@ -49,6 +49,14 @@ def main() -> None:
         print("PASS montage text position / size saved")
 
         # nothing left to show → refused with a clear message
+        # silent export: the song only finds the beat; its app link is kept as a plain https note, nothing else gets in
+        for link, want in (("https://www.instagram.com/reels/audio/1/", "https://www.instagram.com/reels/audio/1/"), ("javascript:alert(1)", ""), ('https://x.com/"><b>', "")):
+            r = client.post(f"/api/projects/{pid}/montage", json={**base, "beat_only": True, "song_link": link, "plan": {"period": 0.5, "segments": [seg("A")]}}, headers=h)
+            assert r.status_code < 300, r.text
+            m = db.get("projects", pid)["settings"]["montage"]
+            assert m["beat_only"] is True and m["song_link"] == want, m.get("song_link")
+            job = db.conn().execute("SELECT payload FROM jobs WHERE project_id=? AND kind='montage' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            assert '"beat_only": true' in job[0]
         r = client.post(f"/api/projects/{pid}/montage", json={**base, "plan": {"segments": [seg("A", keep=False), seg("GONE")]}}, headers=h)
         assert r.status_code == 422 and "cut" in r.json()["error"], r.text
         print("PASS empty plan refused")

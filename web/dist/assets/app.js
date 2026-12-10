@@ -624,6 +624,8 @@ function newView() {
         <div class="field"><label>🎨 Theme</label><select id="mo-theme"><option value="">Auto (song के हिसाब से)</option></select></div>
       </div>
       <label class="chk" style="margin:.5rem 0;display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="mo-auto" checked> <span><b>✨ Auto beat-edit तुरंत शुरू करें</b> — beat पर cut, effects, color, auto-crop। बाद में हर cut बदल सकते हैं।</span></label>
+      <label class="chk" style="margin:.5rem 0;display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="mo-silent"> <span><b>🔇 Silent export</b> — trending / फ़िल्मी गाना सिर्फ़ beat के लिए; video बिना आवाज़ बनेगा और गाना आप Instagram / YouTube app में लगाएँगे (किस सेकंड से, यह editor बताएगा)।</span></label>
+      <div class="field" id="mo-link-row" style="display:none"><label>गाने का app link <span class="small muted">— वैकल्पिक; Instagram audio या YouTube Shorts sound का link, बाद में एक click में खोलने के लिए</span></label><input id="mo-link" placeholder="https://www.instagram.com/reels/audio/…"></div>
     </div>
     <label class="chk" id="ap-row" style="margin:.5rem 0;display:flex;gap:.5rem;align-items:center"><input type="checkbox" name="autopilot" checked> <span><b>✈ Autopilot</b> — upload के बाद पूरा edit अपने-आप होगा (cuts, captions, zoom, music, Shorts, titles)। आपको बस देखकर मंज़ूरी देनी है।</span></label>
     <div class="field" id="tr-row"><label>Transcript (बोले शब्द)</label>
@@ -665,6 +667,7 @@ function bindNew() {
   moDrop.ondragover = (e) => { e.preventDefault(); moDrop.classList.add("over"); }; moDrop.ondragleave = () => moDrop.classList.remove("over");
   moDrop.ondrop = (e) => { e.preventDefault(); moDrop.classList.remove("over"); moFiles.push(...[...e.dataTransfer.files].filter((f) => /^(video|image)\//.test(f.type) || /\.(mov|mkv|mp4|jpe?g|png|webp)$/i.test(f.name))); moShow(); };
   moIn.onchange = () => { moFiles.push(...moIn.files); moIn.value = ""; moShow(); };
+  $("#mo-silent").onchange = (e) => { $("#mo-link-row").style.display = e.target.checked ? "" : "none"; };
   $("#mo-song").onchange = (e) => { moSong = e.target.files[0] || null; $("#mo-songname").textContent = moSong ? moSong.name : ""; };
   if (/type=montage/.test(location.hash)) { const r = document.querySelector('input[name=ptype][value=montage]'); if (r) { r.checked = true; r.onchange(); } }
   $("#new").onsubmit = async (e) => {
@@ -682,7 +685,7 @@ function bindNew() {
           const d = await libPut(kind, fl, (pc) => { prog.innerHTML = `<p class="small muted">Clip ${n + 1}/${moFiles.length} upload — ${pc}%</p><div class="progress"><i style="width:${pc}%"></i></div>`; }); ids.push({ id: d.id, duration: d.meta?.duration }); }
         let music = libSong;
         if (moSong) { const d = await libPut("music", moSong, (pc) => { prog.innerHTML = `<p class="small muted">गाना upload — ${pc}%</p><div class="progress"><i style="width:${pc}%"></i></div>`; }); music = d.id; }
-        if (auto) { await api("POST", `/projects/${p.id}/montage`, { mode: "auto", replan: true, auto_render: true, plan: null, clips: ids, music, preset: $("#mo-preset").value, max_seconds: +$("#mo-len").value, look: "auto", pace: "auto", effects_level: "auto", reframe: "smart", slowmo: true, texts: [], theme: $("#mo-theme").value || "", intro: !!$("#mo-theme").value, outro: false }); toast("Clips देखे जा रहे हैं → beat plan → video ⏳"); }
+        if (auto) { await api("POST", `/projects/${p.id}/montage`, { mode: "auto", replan: true, auto_render: true, plan: null, clips: ids, music, preset: $("#mo-preset").value, max_seconds: +$("#mo-len").value, look: "auto", pace: "auto", effects_level: "auto", reframe: "smart", slowmo: true, texts: [], theme: $("#mo-theme").value || "", intro: !!$("#mo-theme").value, outro: false, beat_only: $("#mo-silent").checked, song_link: $("#mo-silent").checked ? $("#mo-link").value.trim() : "" }); toast("Clips देखे जा रहे हैं → beat plan → video ⏳"); }
         go("/projects/" + p.id);
       } catch (err) { prog.innerHTML = `<div class="note err">${esc(err.message)}</div>`; $("#start").disabled = false; }
       return;

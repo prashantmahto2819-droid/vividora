@@ -983,7 +983,9 @@ def request_montage(c, project: dict, opts: dict) -> dict:
                "beat_only": bool(opts.get("beat_only", False)), "keep_clip_audio": bool(opts.get("keep_clip_audio", False)),
                # text dragged / resized by hand in the editor
                "text_pos": _pos2(opts.get("text_pos")), "title_pos": _pos2(opts.get("title_pos")),
-               "text_user": [k for k in ("size", "color") if k in (opts.get("text_user") or [])]}
+               "text_user": [k for k in ("size", "color") if k in (opts.get("text_user") or [])],
+               # silent export: where the same song lives in the Instagram / YouTube app (a note for the uploader, never fetched)
+               "song_link": _song_link(opts.get("song_link"))}
     # AI voice-over (Script mode) chosen in the Audio tab → mixed over the montage, music ducked under it
     r_eff = ((project.get("settings", {}).get("render") or {}).get("effects") or {})
     vt = r_eff.get("voice_track")
@@ -1041,6 +1043,12 @@ def _pos2(v) -> list[float]:
         return [round(min(0.98, max(0.02, x)), 4), round(min(0.98, max(0.02, y)), 4)]
     except (TypeError, ValueError, IndexError, KeyError):
         return [0.5, 0.5]
+
+
+def _song_link(v) -> str:
+    """An https link to the song's page in an app — kept only as text for the person who uploads."""
+    v = str(v or "").strip()[:300]
+    return v if v.startswith("https://") and " " not in v and "<" not in v and '"' not in v else ""
 
 
 def _clean_plan(pl: dict) -> dict:
