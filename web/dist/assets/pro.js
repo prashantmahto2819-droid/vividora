@@ -77,7 +77,13 @@ export function clipOwner(b) {
     set: (p, v) => { if (p === "x") b.x = r3(v); else if (p === "y") b.y = r3(v); else if (p === "rotation") b.rotate = +v.toFixed(1); else if (p === "opacity") b.opacity = r3(v); },
     spec: { x: ["← → X", -0.5, 1.5, 0.005], y: ["↑ ↓ Y", -0.5, 1.5, 0.005], scale: ["Zoom ×", 0.1, 4, 0.01], rotation: ["घुमाव °", -180, 180, 1], opacity: ["Opacity", 0, 1, 0.01] } });
 }
-export function maskOwner(id, getMask, t0, len) {
+// ---- mask layers: layer 1 is the mask itself, more layers live in mask.extra (each with a combine mode)
+const MLAYER = () => (E().maskLayer = E().maskLayer || {});
+export function maskLayers(root) { return root?.shape ? [root, ...(root.extra || [])] : []; }
+export function layerIdx(root, oid) { return clamp(MLAYER()[oid] || 0, 0, Math.max(0, maskLayers(root).length - 1)); }
+export function layerGet(root, oid) { if (!root) return root; const i = layerIdx(root, oid); return i === 0 ? root : root.extra[i - 1]; }
+export function maskOwner(id, getRoot, t0, len) {
+  const getMask = () => layerGet(getRoot(), id);
   return regOwner({ id, t0, len, kfMap: () => getMask()?.kf || {}, kf: () => { const m = getMask(); return (m.kf = m.kf || {}); },
     clean: () => { const m = getMask(); if (m?.kf && !Object.keys(m.kf).length) delete m.kf; },
     get: (p) => { const m = getMask() || {}; const d = (PP().masks?.params || []).find((x) => x.name === p); return +(m[p] ?? d?.default ?? 0); },
@@ -345,7 +351,7 @@ function clipFilter(b, t) {
 }
 // ---------------------------------------------------------------- masks → a soft alpha image (canvas) used as CSS mask-image
 const MASK_CACHE = new Map();
-function maskNow(m, t) { const o = { ...m }; for (const [k, arr] of Object.entries(m.kf || {})) if (hasKf(m.kf, k)) o[k] = sample(arr, t); return o; }
+function maskNow(m, t) { const o = { ...m }; for (const [k, arr] of Object.entries(m.kf || {})) if (hasKf(m.kf, k)) o[k] = sample(arr, t); if (m.extra) o.extra = m.extra.map((e) => maskNow(e, t)); return o; }
 function maskCss(b, t, g) {
   const m = b.mask && b.mask.enabled !== false && b.mask.shape ? maskNow(b.mask, t) : null; const c = b.crop && (+b.crop.w < 0.999 || +b.crop.h < 0.999 || +b.crop.x > 0 || +b.crop.y > 0 || b.crop.kf) ? maskNow(b.crop, t) : null;
   if (!m && !c) return "";
@@ -358,6 +364,19 @@ export function maskImage(m, c, lw, lh) {
   const cv = document.createElement("canvas"); cv.width = W; cv.height = Hh; const x = cv.getContext("2d");
   x.fillStyle = "#fff";
   if (m) {
+    drawLayer(x, m, W, Hh);
+    // more layers: each drawn on its own canvas, then combined like engine/masks.combine
+    for (const e of m.extra || []) {
+      const lc = document.createElement("canvas"); lc.width = W; lc.height = Hh; const lx = lc.getContext("2d"); lx.fillStyle = "#fff"; drawLayer(lx, e, W, Hh);
+      const op = { subtract: "destination-out", intersect: "destination-in", difference: "xor" }[e.mode] || "source-over";
+      x.globalCompositeOperation = op; x.drawImage(lc, 0, 0); x.globalCompositeOperation = "source-over";
+    }
+  } else x.fillRect(0, 0, W, Hh);
+  if (c) { x.globalCompositeOperation = "destination-in"; x.fillRect(+(c.x || 0) * W, +(c.y || 0) * Hh, +(c.w ?? 1) * W, +(c.h ?? 1) * Hh); x.globalCompositeOperation = "source-over"; }
+  const url = `url(${cv.toDataURL()})`; if (MASK_CACHE.size > 300) MASK_CACHE.clear(); MASK_CACHE.set(key, url); return url;
+}
+function drawLayer(x, m, W, Hh) {
+  {
     const fe = clamp(+(m.feather ?? 0.02), 0, 0.5) * Math.min(W, Hh); x.save(); if (fe > 0.3) x.filter = `blur(${(fe / 2.5).toFixed(1)}px)`;
     const cx = +(m.x ?? 0.5) * W, cy = +(m.y ?? 0.5) * Hh, w = +(m.w ?? 0.6) * W, h = +(m.h ?? 0.6) * Hh; const rot = (+(m.rotation || 0)) * Math.PI / 180;
     x.translate(cx, cy); x.rotate(rot); x.beginPath();
@@ -376,9 +395,7 @@ export function maskImage(m, c, lw, lh) {
       pts.forEach((q, i) => { const px = ((+q[0] - mx) * sw + mx - 0.5) * W, py = ((+q[1] - my) * shh + my - 0.5) * Hh; i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.closePath(); }
     x.fill(); x.restore();
     if (m.invert) { x.globalCompositeOperation = "xor"; x.fillRect(0, 0, W, Hh); x.globalCompositeOperation = "source-over"; }
-  } else x.fillRect(0, 0, W, Hh);
-  if (c) { x.globalCompositeOperation = "destination-in"; x.fillRect(+(c.x || 0) * W, +(c.y || 0) * Hh, +(c.w ?? 1) * W, +(c.h ?? 1) * Hh); x.globalCompositeOperation = "source-over"; }
-  const url = `url(${cv.toDataURL()})`; if (MASK_CACHE.size > 300) MASK_CACHE.clear(); MASK_CACHE.set(key, url); return url;
+  }
 }
 
 // ====================================================================== colour (wheels + curves exactly as engine/colorpro.py; HSL/match only in render)
@@ -504,27 +521,52 @@ const SHAPE_ICON = {
   heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.5-7 10-7 10z"/>', star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
   linear: '<path d="M4 4h8v16H4z" fill="currentColor" stroke="none" opacity=".5"/><path d="M12 3v18"/>', polygon: '<path d="M5 9l7-5 8 6-3 9H7z" fill="currentColor" stroke="none" opacity=".5"/><path d="M5 9l7-5 8 6-3 9H7z"/>', mirror: '<path d="M3 9h18v6H3z" fill="currentColor" stroke="none" opacity=".5"/><path d="M3 9h18M3 15h18"/>',
 };
-export function maskHtml(oid, m, dis, opts = {}) {
+export function maskHtml(oid, root, dis, opts = {}) {
+  const layers = maskLayers(root); const li = layerIdx(root, oid); const m = layerGet(root, oid); const modes = PP().masks?.modes || {};
+  const tabs = layers.length ? `<div class="mlayers">${layers.map((L, i) => `<button class="mlay ${i === li ? "on" : ""}" data-mlayer="${oid}|${i}" title="${i ? esc(modes[L.mode] || L.mode || "") : "पहली परत"}">${i + 1}<small>${esc(String(L.shape))}${i ? " · " + ({ add: "+", subtract: "−", intersect: "∩", difference: "⊕" }[L.mode] || "+") : ""}</small></button>`).join("")}
+      ${layers.length < (PP().masks?.max_layers || 8) ? `<button class="mlay add" data-madd="${oid}" title="एक और आकार जोड़ें — जोड़ना, काटना, साझा हिस्सा या उल्टा मेल" ${dis}>＋ परत</button>` : ""}</div>
+    ${li > 0 ? `<div class="irow">${H.field("यह परत ऊपर वाली से कैसे मिले", `<select data-mmode="${oid}" ${dis}>${Object.entries(modes).map(([k, l]) => `<option value="${k}" ${(m.mode || "add") === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`)}</div>` : ""}` : "";
+  return tabs + maskOne(oid, m, dis, opts, root);
+}
+function maskOne(oid, m, dis, opts, root) {
   const shapes = PP().masks?.shapes || {}; const o = OWN.get(oid); const sh = m?.shape || "";
-  const bgv = String(m?.bg || "black").startsWith("#") ? "color" : m?.bg || "black";
+  const bgv = String(root?.bg || "black").startsWith("#") ? "color" : root?.bg || "black";
   return `<div class="shapes">${[["", "कोई mask नहीं", '<path d="M5 5l14 14M19 5L5 19"/>'], ...Object.entries(shapes).map(([k, l]) => [k, l, SHAPE_ICON[k] || ""])].map(([k, l, ic]) => `<button class="shp ${sh === k ? "on" : ""}" data-mshape="${oid}|${k}" title="${esc(l)}" ${dis}><svg viewBox="0 0 24 24">${ic}</svg></button>`).join("")}</div>
     ${sh ? `<div class="irow"><label class="chk small"><input type="checkbox" data-minv="${oid}" ${m.invert ? "checked" : ""} ${dis}> उल्टा (invert)</label><button class="btn small ${E().maskEdit ? "primary" : "quiet"}" data-medit="${oid}" title="preview पर mask: बीच से खींचें = जगह, कोने = size, ऊपर का गोला = घुमाव" ${dis}>✎ preview पर handles</button></div>
-      ${opts.bg ? `<div class="irow">${H.field("mask के बाहर", `<select data-mbg="${oid}" class="small" ${dis}>${[["black", "काला"], ["blur", "blur"], ["color", "रंग"]].map(([v, l]) => `<option value="${v}" ${bgv === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}${bgv === "color" ? H.field("रंग", `<input type="color" data-mbgc="${oid}" value="${m.bg}" ${dis}>`) : ""}</div>` : ""}
+      ${opts.bg ? `<div class="irow">${H.field("mask के बाहर", `<select data-mbg="${oid}" class="small" ${dis}>${[["black", "काला"], ["blur", "blur"], ["color", "रंग"]].map(([v, l]) => `<option value="${v}" ${bgv === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}${bgv === "color" ? H.field("रंग", `<input type="color" data-mbgc="${oid}" value="${root.bg}" ${dis}>`) : ""}</div>` : ""}
       ${["feather", "x", "y", "w", ...(["circle", "linear"].includes(sh) ? [] : ["h"]), "rotation", ...(sh === "rect" ? ["roundness"] : [])].map((p) => kfSlider(o, p, dis)).join("")}
       ${sh === "polygon" ? `<div class="irow"><button class="btn small ${E().polyMode === "add" ? "primary" : "quiet"}" data-poly="${oid}|add" ${dis} title="preview पर click करके कोने जोड़ें">＋ कोने (click)</button><button class="btn small ${E().polyMode === "draw" ? "primary" : "quiet"}" data-poly="${oid}|draw" ${dis} title="preview पर उँगली/mouse से आकार खींचें">✍ freehand</button><button class="btn small quiet" data-poly="${oid}|clear" ${dis}>साफ़ करें</button><span class="small muted">${(m.pts || []).length} कोने${(m.pts || []).length < 3 ? " — कम से कम 3 चाहिए" : ""} · कोने खींचकर बदलें, double-click = हटाएँ</span></div>` : ""}
       ${sh === "star" ? `<div class="irow">${H.field(`कोने <b>${m.points || 5}</b>`, `<input type="range" data-mstar="${oid}|points" min="3" max="12" step="1" value="${m.points || 5}" ${dis}>`)}${H.field(`अंदर <b>${m.inner || 0.4}</b>`, `<input type="range" data-mstar="${oid}|inner" min="0.1" max="0.9" step="0.01" value="${m.inner || 0.4}" ${dis}>`)}</div>` : ""}` : ""}`;
 }
 export function bindMask(root, getMask, setMask, after) {
-  $$("[data-mshape]", root).forEach((b) => (b.onclick = () => { const k = b.dataset.mshape.split("|")[1]; if (!k) { setMask(null); E().maskEdit = false; }
-    else { const m = getMask() || {}; const d = Object.fromEntries((PP().masks?.params || []).filter((x) => x.name !== "points" && x.name !== "inner").map((x) => [x.name, x.default])); setMask({ ...d, ...m, shape: k, enabled: true, ...(k === "linear" ? { w: 1, h: 1 } : {}), ...(k === "polygon" ? { pts: m.pts || [], w: 0.6, h: 0.6, x: 0.5, y: 0.5, rotation: 0 } : {}) }); E().maskEdit = true; if (k === "polygon" && !(m.pts || []).length) E().polyMode = "add"; }
-    H.touch(); after?.(); H.rerender(); H.renderOverlay(); }));
-  $$("[data-minv]", root).forEach((el) => (el.onchange = () => { getMask().invert = el.checked; H.touch(); after?.(); }));
+  // getMask() = the whole mask (layer 1 + extra); L(oid) = the layer chosen in the inspector
+  const L = (oid) => layerGet(getMask(), oid); const re = () => { H.touch(); after?.(); H.rerender(); H.renderOverlay(); };
+  $$("[data-mlayer]", root).forEach((b) => (b.onclick = () => { const [oid, i] = b.dataset.mlayer.split("|"); MLAYER()[oid] = +i; E().maskEdit = true; H.rerender(); H.renderOverlay(); }));
+  $$("[data-madd]", root).forEach((b) => (b.onclick = () => { if (!E().canEdit) return; const oid = b.dataset.madd; const m = getMask(); if (!m?.shape) return;
+    const d = Object.fromEntries((PP().masks?.params || []).filter((x) => x.name !== "points" && x.name !== "inner").map((x) => [x.name, x.default]));
+    m.extra = [...(m.extra || []), { ...d, shape: "circle", w: 0.3, h: 0.3, x: 0.62, y: 0.4, mode: "subtract", enabled: true }];
+    MLAYER()[oid] = m.extra.length; E().maskEdit = true; re(); E().ctx.toast("नई परत: ऊपर वाले mask में से कटती है — «कैसे मिले» बदलकर जोड़ें / साझा हिस्सा / उल्टा मेल"); }));
+  $$("[data-mmode]", root).forEach((el) => (el.onchange = () => { const m = L(el.dataset.mmode); if (m) { m.mode = el.value; re(); } }));
+  $$("[data-mshape]", root).forEach((b) => (b.onclick = () => { const [oid, k] = b.dataset.mshape.split("|"); const rootM = getMask(); const i = layerIdx(rootM, oid);
+    if (!k) {
+      if (i === 0) {
+        if (rootM?.extra?.length) { const [f, ...rest] = rootM.extra; const { mode, ...f2 } = f; setMask({ ...f2, ...(rootM.bg ? { bg: rootM.bg } : {}), ...(rest.length ? { extra: rest } : {}) }); }
+        else { setMask(null); E().maskEdit = false; }
+      } else { rootM.extra.splice(i - 1, 1); if (!rootM.extra.length) delete rootM.extra; MLAYER()[oid] = i - 1; }
+    } else {
+      const m = (i === 0 ? rootM : rootM.extra[i - 1]) || {}; const d = Object.fromEntries((PP().masks?.params || []).filter((x) => x.name !== "points" && x.name !== "inner").map((x) => [x.name, x.default]));
+      const next = { ...d, ...m, shape: k, enabled: true, ...(k === "linear" ? { w: 1, h: 1 } : {}), ...(k === "polygon" ? { pts: m.pts || [], w: 0.6, h: 0.6, x: 0.5, y: 0.5, rotation: 0 } : {}) };
+      if (i === 0) setMask(next); else rootM.extra[i - 1] = next;
+      E().maskEdit = true; if (k === "polygon" && !(m.pts || []).length) E().polyMode = "add";
+    }
+    re(); }));
+  $$("[data-minv]", root).forEach((el) => (el.onchange = () => { L(el.dataset.minv).invert = el.checked; H.touch(); after?.(); }));
   $$("[data-medit]", root).forEach((b) => (b.onclick = () => { E().maskEdit = !E().maskEdit; H.rerender(); H.renderOverlay(); }));
   $$("[data-mbg]", root).forEach((el) => (el.onchange = () => { getMask().bg = el.value === "color" ? "#111111" : el.value; H.touch(); after?.(); H.rerender(); }));
   $$("[data-mbgc]", root).forEach((el) => (el.oninput = () => { getMask().bg = el.value; H.touch(); after?.(); }));
-  $$("[data-poly]", root).forEach((b) => (b.onclick = () => { const k = b.dataset.poly.split("|")[1]; const ed = E(); const m = getMask(); if (!m) return;
+  $$("[data-poly]", root).forEach((b) => (b.onclick = () => { const [oid, k] = b.dataset.poly.split("|"); const ed = E(); const m = L(oid); if (!m) return;
     if (k === "clear") { m.pts = []; ed.polyMode = "add"; } else ed.polyMode = ed.polyMode === k ? "" : k; ed.maskEdit = true; H.touch(); after?.(); H.rerender(); H.renderOverlay(); }));
-  $$("[data-mstar]", root).forEach((el) => (el.oninput = () => { const k = el.dataset.mstar.split("|")[1]; getMask()[k] = +el.value; const lb = el.closest(".ifield")?.querySelector("label b"); if (lb) lb.textContent = el.value; H.touch(); after?.(); }));
+  $$("[data-mstar]", root).forEach((el) => (el.oninput = () => { const [oid, k] = el.dataset.mstar.split("|"); L(oid)[k] = +el.value; const lb = el.closest(".ifield")?.querySelector("label b"); if (lb) lb.textContent = el.value; H.touch(); after?.(); }));
 }
 
 // ====================================================================== overlay clip inspector
@@ -780,8 +822,8 @@ export function mainMaskCss() {
 function maskLayer() {
   const ed = E(); const s = ed.sel; if (!ed.maskEdit || !s) return null; const fb = ed.frameBox;
   if (s.type === "broll") { const it = H.selItem(); if (!it?.mask?.shape) return null; const g = clipGeom(it, H.outOf(ed.t), fb); const el = $(`#ovl-media .ov-broll[data-bid="${it._id}"]`, ed.root);
-    const h = g.h ?? el?.offsetHeight ?? g.w * 0.5625; return { m: it.mask, cx: g.cx, cy: g.cy, w: g.w, h, rot: g.rot, t: H.outOf(ed.t) - it.start, owner: OWN.get("mask:" + it._id) || maskOwner("mask:" + it._id, () => it.mask, +it.start, it.end - it.start) }; }
-  if (s.type === "video" || s.type === "seg") { const m = ed.rs.effects.pro?.mask; if (!m?.shape) return null; return { m, cx: fb.w / 2, cy: fb.h / 2, w: fb.w, h: fb.h, rot: 0, t: H.outOf(ed.t), owner: OWN.get("mmask") || maskOwner("mmask", () => ed.rs.effects.pro.mask, 0, H.outDur()) }; }
+    const h = g.h ?? el?.offsetHeight ?? g.w * 0.5625; return { m: layerGet(it.mask, "mask:" + it._id), cx: g.cx, cy: g.cy, w: g.w, h, rot: g.rot, t: H.outOf(ed.t) - it.start, owner: OWN.get("mask:" + it._id) || maskOwner("mask:" + it._id, () => it.mask, +it.start, it.end - it.start) }; }
+  if (s.type === "video" || s.type === "seg") { const m = layerGet(ed.rs.effects.pro?.mask, "mmask"); if (!m?.shape) return null; return { m, cx: fb.w / 2, cy: fb.h / 2, w: fb.w, h: fb.h, rot: 0, t: H.outOf(ed.t), owner: OWN.get("mmask") || maskOwner("mmask", () => ed.rs.effects.pro.mask, 0, H.outDur()) }; }
   return null;
 }
 // polygon vertex (layer fraction) → frame px, honouring the mask's x/y translate, w/h scale and the layer rotation

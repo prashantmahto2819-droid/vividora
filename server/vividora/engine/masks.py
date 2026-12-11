@@ -47,6 +47,9 @@ PARAMS = [
     {"name": "inner", "label": "Star inner", "min": 0.1, "max": 0.9, "default": 0.4, "step": 0.01},
 ]
 MAX_ANIM_SIDE = 640
+# a mask can have more layers (spec["extra"]): each is drawn like the first and combined with what is above it
+MODES = {"add": "जोड़ें (add)", "subtract": "काटें (subtract)", "intersect": "साझा हिस्सा (intersect)", "difference": "उल्टा मेल (difference)"}
+MAX_LAYERS = 8
 
 
 def clean(spec) -> dict | None:
@@ -78,11 +81,30 @@ def clean(spec) -> dict | None:
                                 hi=next(p["max"] for p in PARAMS if p["name"] == k))
                  for k, v in (spec.get("kf") or {}).items() if k in ANIM_KEYS}
     out["kf"] = {k: v for k, v in out["kf"].items() if K.animated(v)}
+    extra = []
+    for e in (spec.get("extra") or [])[:MAX_LAYERS - 1] if isinstance(spec.get("extra"), list) else []:
+        c = clean({k: v for k, v in e.items() if k != "extra"}) if isinstance(e, dict) else None
+        if c:
+            c["mode"] = e.get("mode") if e.get("mode") in MODES else "add"
+            extra.append(c)
+    if extra:
+        out["extra"] = extra
     return out
 
 
 def is_animated(spec: dict | None) -> bool:
-    return bool(spec and spec.get("kf"))
+    return bool(spec and (spec.get("kf") or any(e.get("kf") for e in spec.get("extra") or [])))
+
+
+def combine(a: np.ndarray, b: np.ndarray, mode: str) -> np.ndarray:
+    """Layer b onto a: add = union, subtract = a without b, intersect = only where both, difference = one or the other."""
+    if mode == "subtract":
+        return a * (1.0 - b)
+    if mode == "intersect":
+        return a * b
+    if mode == "difference":
+        return np.abs(a - b)
+    return np.maximum(a, b)
 
 
 def _at(spec: dict, t: float) -> dict:
@@ -93,7 +115,14 @@ def _at(spec: dict, t: float) -> dict:
 
 
 def draw(spec: dict, W: int, H: int, t: float = 0.0) -> np.ndarray:
-    """Float mask (H, W) in 0..1 at time t."""
+    """Float mask (H, W) in 0..1 at time t — every layer, combined top to bottom."""
+    out = _draw_one(spec, W, H, t)
+    for e in spec.get("extra") or []:
+        out = combine(out, _draw_one(e, W, H, t), e.get("mode") or "add")
+    return out
+
+
+def _draw_one(spec: dict, W: int, H: int, t: float = 0.0) -> np.ndarray:
     p = _at(spec, t)
     s = float(min(W, H))
     ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)

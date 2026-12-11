@@ -21,7 +21,7 @@ def pro_json() -> dict:
     trending = [{k: v for k, v in e.items() if k not in ("ffmpeg", "build")} for e in catalog.EFFECTS if e.get("cat") == "trending"]
     return {
         "trending": trending,
-        "masks": {"shapes": masks.SHAPES, "params": masks.PARAMS, "animatable": list(masks.ANIM_KEYS),
+        "masks": {"shapes": masks.SHAPES, "params": masks.PARAMS, "animatable": list(masks.ANIM_KEYS), "modes": masks.MODES, "max_layers": masks.MAX_LAYERS,
                   "bg": ["black", "blur", "#rrggbb"]},
         "blend_modes": compose.BLEND_MODES,
         "keyframe_eases": keyframes.EASES,
