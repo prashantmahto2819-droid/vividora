@@ -365,6 +365,7 @@ function skeleton() {
           <button class="ibtn" data-tool="split" title="Split — चुने हुए text/B-roll/audio को playhead पर दो हिस्सों में (S)">✂</button>
           <button class="ibtn" data-tool="dup" title="Duplicate (Ctrl+D)">⧉</button>
           <button class="ibtn" data-tool="del" title="हटाएँ (Del)">🗑</button>
+          <button class="ibtn ${E.rs?.effects?.magnetic ? "on" : ""}" data-tool="magnet" id="tl-magnet" title="🧲 Magnetic timeline — हर track पर clips बिना खाली जगह एक के बाद एक जुड़े रहें; बीच में खींचो तो वहीं घुस जाए, हटाओ/छोटा करो तो बाद वाले खिसक आएँ">🧲</button>
           <span class="tsep"></span>
           <button class="ibtn" data-tool="video" title="Main video: crop, rotate, size">▣</button>
           <button class="ibtn" data-tool="crop" title="Crop">⌗</button>
@@ -803,6 +804,7 @@ function tool(name) {
   if (E.montage && ["split", "dup", "del", "video", "crop", "rot", "mirror"].includes(name)) { if (!moPlan() || E.moSel == null) return E.ctx.toast("पहले timeline में कोई cut चुनें"); if (name === "split") moOp("split", E.moSel); else if (name === "dup") moOp("dup", E.moSel); else if (name === "del") moOp("keep", E.moSel, false); return; }
   const fx = E.rs.effects; const sel = E.sel; const it = sel && selItem();
   if (name === "full") return toggleFull();
+  if (name === "magnet") return toggleMagnet();
   if (name === "fit") { const sc = $("#tl-scroll", E.root); E.pps = Math.max(4, Math.min(160, (sc.clientWidth - 140) / Math.max(1, E.dur))); const z = $("#tl-zoom", E.root); if (z) z.value = E.pps; renderTimeline(); return; }
   if (!E.canEdit) return;
   if (["video", "crop", "rot", "mirror"].includes(name)) {
@@ -1166,6 +1168,7 @@ function commitHist() { clearTimeout(E.histT); if (E.histPending != null && E.hi
 function undo() { commitHist(); if (!E.hist.length) return; E.redo.push(snapshot()); restore(E.hist.pop()); }
 function redo() { commitHist(); if (!E.redo.length) return; E.hist.push(snapshot()); restore(E.redo.pop()); }
 function touch() {
+  if (E.rs?.effects?.magnetic && !E.montage && !document.body.classList.contains("dragging")) magnetize();
   const now = snapshot(); if (E.last == null) E.last = now;
   if (now !== E.last) { clearTimeout(E.histT); if (!E.histPending) { E.histPending = E.last; } E.histT = setTimeout(() => { if (E.histPending != null && E.histPending !== snapshot()) { E.hist.push(E.histPending); if (E.hist.length > 60) E.hist.shift(); E.redo = []; updateHistoryButtons(); } E.histPending = null; }, 400); E.last = now; }
   E.dirty = true; E.ver++; $("#ed-save", E.root).textContent = "बदलाव सेव हो रहे…"; clearTimeout(E.saveT); E.saveT = setTimeout(() => save(false), 1500); renderTimeline(); renderOverlay(); }
@@ -3341,7 +3344,7 @@ function renderPlayhead(scrollInto) {
 function track(e, fn, done, threshold = 3) {
   const x0 = e.clientX, y0 = e.clientY; let moved = false; const id = e.pointerId;
   const mv = (ev) => { if (id != null && ev.pointerId !== id) return; if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < threshold) return; moved = true; ev.preventDefault?.(); fn(ev, ev.clientX - x0, ev.clientY - y0); };
-  const up = (ev) => { if (id != null && ev.pointerId !== id) return; document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); document.body.classList.remove("dragging"); done?.(moved, ev); };
+  const up = (ev) => { if (id != null && ev.pointerId !== id) return; document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); document.body.classList.remove("dragging"); done?.(moved, ev); if (moved && E?.rs?.effects?.magnetic) touch(); };
   document.addEventListener("pointermove", mv, { passive: false }); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
   document.body.classList.add("dragging");
 }
@@ -3797,4 +3800,29 @@ function stemsBind(panel) {
   if (v) v.oninput = () => { $("#stm-vv", box).textContent = Math.round(+v.value * 100) + "%"; set({ voice: +v.value }); };
   if (m) m.oninput = () => { $("#stm-mv", box).textContent = Math.round(+m.value * 100) + "%"; set({ music: +m.value }); };
   $$("[data-stm]", box).forEach((b) => (b.onclick = () => { const [vv, mm] = b.dataset.stm.split(",").map(Number); set({ on: true, voice: vv, music: mm }, true); }));
+}
+
+// ---- magnetic timeline: on every track the items sit end to end, no gaps; order = where each one starts (so a clip
+// dragged between two others goes in between). The first item of a track stays where it is. Off by default.
+function magnetize() {
+  const fx = E.rs.effects; let moved = 0;
+  const pack = (type, list, laneOf) => {
+    const lanes = new Map(); for (const it of list || []) { const k = laneOf(it); if (!lanes.has(k)) lanes.set(k, []); lanes.get(k).push(it); }
+    for (const items of lanes.values()) {
+      if (items.length < 2) continue;
+      items.sort((p, q) => itemSpan(type, p)[0] - itemSpan(type, q)[0] || String(p._id).localeCompare(String(q._id)));
+      let t = itemSpan(type, items[0])[1];
+      for (const it of items.slice(1)) { const [a] = itemSpan(type, it); if (Math.abs(a - t) > 0.005) { itemShift(type, it, t - a); moved++; } t = itemSpan(type, it)[1]; }
+    }
+  };
+  pack("broll", fx.broll, (b) => "v" + (b.track || 0));
+  pack("title", fx.titles, (t) => "t" + (t.track || 0));
+  pack("sfx", fx.sfx, (s) => "a" + (s.track || 0));
+  pack("fxclip", fx.fxclips, (c) => "f" + (c.track || 0));
+  return moved;
+}
+function toggleMagnet() {
+  if (!E.canEdit) return; const fx = E.rs.effects; fx.magnetic = !fx.magnetic; if (!fx.magnetic) delete fx.magnetic;
+  const b = $("#tl-magnet", E.root); if (b) b.classList.toggle("on", !!fx.magnetic);
+  touch(); E.ctx.toast(fx.magnetic ? "🧲 Magnetic चालू — हर track पर clips बिना gap जुड़ गए (Ctrl+Z से वापस)" : "🧲 Magnetic बंद — clips जहाँ रखो वहीं रहेंगे");
 }

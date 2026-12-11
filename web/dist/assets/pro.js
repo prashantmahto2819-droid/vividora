@@ -19,17 +19,24 @@ const LS = (k, d) => { try { const v = localStorage.getItem(k); return v == null
 const LSset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
 // ====================================================================== keyframes (same maths as engine/keyframes.py)
-export const EASES = ["linear", "in", "out", "inout", "hold"];
-function easeF(u, e) { return e === "in" ? u ** 3 : e === "out" ? 1 - (1 - u) ** 3 : e === "inout" ? u * u * (3 - 2 * u) : e === "hold" ? (u >= 1 ? 1 : 0) : u; }
+export const EASES = ["linear", "in", "out", "inout", "hold", "back", "bezier"];
+const BZ_DEF = [0.42, 0, 0.58, 1];
+const bzClean = (b) => (Array.isArray(b) && b.length === 4 && b.every((x) => isFinite(+x)) ? [clamp(+b[0], 0, 1), clamp(+b[1], -1, 2), clamp(+b[2], 0, 1), clamp(+b[3], -1, 2)] : BZ_DEF.slice());
+// CSS-style cubic-bezier at progress u (engine/keyframes.bezier_y; the render draws it as 12 straight pieces)
+export function bezierY(u, bz) { const [x1, y1, x2, y2] = bzClean(bz); u = clamp(u, 0, 1); let lo = 0, hi = 1;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; const x = 3 * x1 * m * (1 - m) ** 2 + 3 * x2 * m * m * (1 - m) + m ** 3; if (x < u) lo = m; else hi = m; }
+  const s = (lo + hi) / 2; return 3 * y1 * s * (1 - s) ** 2 + 3 * y2 * s * s * (1 - s) + s ** 3; }
+function easeF(u, e, bz) { return e === "in" ? u ** 3 : e === "out" ? 1 - (1 - u) ** 3 : e === "inout" ? u * u * (3 - 2 * u) : e === "hold" ? (u >= 1 ? 1 : 0)
+  : e === "back" ? 1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2 : e === "bezier" ? bezierY(u, bz) : u; }
 export function norm(pts) {
   if (typeof pts === "number") return [{ t: 0, v: pts, ease: "linear" }];
   if (!Array.isArray(pts)) return [];
-  return pts.filter((p) => p && isFinite(+p.t) && isFinite(+p.v)).map((p) => ({ t: Math.max(0, +p.t), v: +p.v, ease: EASES.includes(p.ease) ? p.ease : "linear" })).sort((a, b) => a.t - b.t);
+  return pts.filter((p) => p && isFinite(+p.t) && isFinite(+p.v)).map((p) => ({ t: Math.max(0, +p.t), v: +p.v, ease: EASES.includes(p.ease) ? p.ease : "linear", ...(p.ease === "bezier" ? { bz: bzClean(p.bz) } : {}) })).sort((a, b) => a.t - b.t);
 }
 export function sample(pts, t, def) {
   const p = norm(pts); if (!p.length) return def;
   if (t <= p[0].t) return p[0].v; const L = p[p.length - 1]; if (t >= L.t) return L.v;
-  for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1]; if (t >= a.t && t <= b.t) { const u = (t - a.t) / Math.max(1e-4, b.t - a.t); return a.v + (b.v - a.v) * easeF(u, a.ease); } }
+  for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1]; if (t >= a.t && t <= b.t) { const u = (t - a.t) / Math.max(1e-4, b.t - a.t); return a.v + (b.v - a.v) * easeF(u, a.ease, a.bz); } }
   return L.v;
 }
 const animated = (pts) => { const p = norm(pts); return p.length >= 2 && p.some((x) => Math.abs(x.v - p[0].v) > 1e-9); };
@@ -164,12 +171,15 @@ export function kfListHtml(sel, dis) {
     for (const [pre, m] of maps) for (const [p, arr] of Object.entries(m)) { const k = (arr || []).find((x) => Math.abs(x.t - t) < 1e-3); if (k) { ps.push(pre + p); ease = ease || k.ease; } }
     const on = E().kfSel != null && Math.abs(E().kfSel - t) < 1e-3;
     return `<li class="${on ? "sel" : ""}"><button class="ibtn kfgo" data-kfgo="${t}" title="यहाँ जाएँ">◆</button><span class="small grow"><b>${t.toFixed(2)}s</b> <span class="muted">${esc(ps.join(", "))}</span></span>
-      <select class="small" data-kfease="${t}" title="इस keyframe से अगले तक की चाल" ${dis}>${Object.entries(eases).map(([k, l]) => `<option value="${k}" ${ease === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="ibtn" data-kfdel="${t}" title="यह keyframe हटाएँ" ${dis}>✕</button></li>`; }).join("")}</ul>`;
+      <select class="small" data-kfease="${t}" title="इस keyframe से अगले तक की चाल" ${dis}>${Object.entries(eases).map(([k, l]) => `<option value="${k}" ${ease === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="ibtn" data-kfdel="${t}" title="यह keyframe हटाएँ" ${dis}>✕</button>
+      ${ease === "bezier" ? curveSvg(t, bzAt(maps, t)) : ease ? easeThumb(ease) : ""}</li>`; }).join("")}</ul>`;
 }
 export function bindKfList(root) {
   const sel = E().sel; const it = H.selItem(); if (!sel || !it) return; const st = selT0(sel, it);
   $$("[data-kfgo]", root).forEach((b) => (b.onclick = () => { E().kfSel = +b.dataset.kfgo; H.seek(H.srcOf(st + +b.dataset.kfgo) + 0.001); H.renderInspector(); H.renderTimeline(); }));
-  $$("[data-kfease]", root).forEach((s) => (s.onchange = () => { const t = +s.dataset.kfease; for (const [, m] of kfMaps(sel)) for (const arr of Object.values(m)) for (const k of arr || []) if (Math.abs(k.t - t) < 1e-3) k.ease = s.value; H.touch(); }));
+  $$("[data-kfease]", root).forEach((s) => (s.onchange = () => { const t = +s.dataset.kfease; for (const [, m] of kfMaps(sel)) for (const arr of Object.values(m)) for (const k of arr || []) if (Math.abs(k.t - t) < 1e-3) { k.ease = s.value; if (s.value === "bezier") k.bz = bzClean(k.bz); else delete k.bz; } H.touch(); H.renderInspector(); }));
+  $$("[data-kfbzp]", root).forEach((b) => (b.onclick = () => { const t = +b.dataset.kfbzp.split("|")[0]; const bz = b.dataset.kfbzp.split("|")[1].split(",").map(Number); setBz(sel, t, bz); H.touch(); H.renderInspector(); }));
+  $$("[data-kfbz]", root).forEach((svg) => bindCurve(svg, sel));
   $$("[data-kfdel]", root).forEach((b) => (b.onclick = () => { const t = +b.dataset.kfdel; for (const [, m] of kfMaps(sel)) for (const [p, arr] of Object.entries(m)) { m[p] = (arr || []).filter((k) => Math.abs(k.t - t) >= 1e-3); if (!m[p].length) delete m[p]; } H.touch(); H.renderInspector(); }));
 }
 // K: key every transform property of the selected overlay / main video at the playhead
@@ -1155,4 +1165,35 @@ export function animPickBind(ins, it, after) {
   }
   function run() { if (d.open && !apRaf) apRaf = requestAnimationFrame(frame); }
   run();
+}
+
+// ---- keyframe curve editor: the two handles of a custom ease (CSS cubic-bezier style), dragged on a small graph
+const BZ_PRESETS = [["Smooth", [0.42, 0, 0.58, 1]], ["तेज़ शुरू", [0.1, 0.8, 0.3, 1]], ["धीमा शुरू", [0.7, 0, 0.9, 0.3]], ["झटका", [0.7, -0.6, 0.3, 1.6]], ["Overshoot", [0.3, 0, 0.2, 1.4]]];
+function bzAt(maps, t) { for (const [, m] of maps) for (const arr of Object.values(m)) for (const k of arr || []) if (Math.abs(k.t - t) < 1e-3 && k.ease === "bezier") return bzClean(k.bz); return BZ_DEF.slice(); }
+function setBz(sel, t, bz) { for (const [, m] of kfMaps(sel)) for (const arr of Object.values(m)) for (const k of arr || []) if (Math.abs(k.t - t) < 1e-3) { k.ease = "bezier"; k.bz = bzClean(bz); } }
+const CV = { w: 150, h: 110, pad: 18 };
+const cvX = (x) => CV.pad + x * (CV.w - 2 * CV.pad), cvY = (y) => CV.h - CV.pad - y * (CV.h - 2 * CV.pad);
+function easePath(fn) { let d = ""; for (let i = 0; i <= 40; i++) { const u = i / 40; d += `${i ? "L" : "M"}${cvX(u).toFixed(1)},${cvY(fn(u)).toFixed(1)}`; } return d; }
+function easeThumb(e) { return `<svg class="kfcurve thumb" viewBox="0 0 ${CV.w} ${CV.h}" aria-hidden="true"><path class="kfc-axis" d="M${cvX(0)},${cvY(0)}H${cvX(1)}M${cvX(0)},${cvY(0)}V${cvY(1)}"/><path class="kfc-line" d="${easePath((u) => easeF(u, e))}"/></svg>`; }
+function curveSvg(t, bz) {
+  const [x1, y1, x2, y2] = bz;
+  return `<div class="kfcwrap"><svg class="kfcurve" data-kfbz="${t}" viewBox="0 0 ${CV.w} ${CV.h}" style="touch-action:none">
+      <path class="kfc-axis" d="M${cvX(0)},${cvY(0)}H${cvX(1)}M${cvX(0)},${cvY(0)}V${cvY(1)}"/>
+      <path class="kfc-arm" d="M${cvX(0)},${cvY(0)}L${cvX(x1)},${cvY(y1)}M${cvX(1)},${cvY(1)}L${cvX(x2)},${cvY(y2)}"/>
+      <path class="kfc-line" d="${easePath((u) => bezierY(u, bz))}"/>
+      <circle class="kfc-h" data-h="1" cx="${cvX(x1)}" cy="${cvY(y1)}" r="6"/><circle class="kfc-h" data-h="2" cx="${cvX(x2)}" cy="${cvY(y2)}" r="6"/></svg>
+    <div class="kfcp">${BZ_PRESETS.map(([l, b]) => `<button class="btn small quiet" data-kfbzp="${t}|${b.join(",")}">${l}</button>`).join("")}<span class="small muted">${bz.map((v) => v.toFixed(2)).join(", ")}</span></div></div>`;
+}
+function bindCurve(svg, sel) {
+  const t = +svg.dataset.kfbz;
+  svg.onpointerdown = (e) => {
+    const h = e.target.closest?.("[data-h]"); if (!h || !E().canEdit) return; e.preventDefault(); svg.setPointerCapture?.(e.pointerId);
+    const which = +h.dataset.h; const r = svg.getBoundingClientRect(); const kx = CV.w / r.width, ky = CV.h / r.height;
+    const move = (ev) => { const x = clamp(((ev.clientX - r.left) * kx - CV.pad) / (CV.w - 2 * CV.pad), 0, 1), y = clamp((CV.h - CV.pad - (ev.clientY - r.top) * ky) / (CV.h - 2 * CV.pad), -1, 2);
+      const bz = bzAt(kfMaps(sel), t); if (which === 1) { bz[0] = r3(x); bz[1] = r3(y); } else { bz[2] = r3(x); bz[3] = r3(y); } setBz(sel, t, bz);
+      const svgNew = curveSvg(t, bz); const tmp = document.createElement("div"); tmp.innerHTML = svgNew; svg.innerHTML = tmp.querySelector("svg").innerHTML;
+      const lbl = svg.parentElement?.querySelector(".kfcp .muted"); if (lbl) lbl.textContent = bz.map((v) => v.toFixed(2)).join(", "); H.renderOverlay?.(); };
+    const up = () => { svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerup", up); svg.removeEventListener("pointercancel", up); H.touch(); };
+    svg.addEventListener("pointermove", move); svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+  };
 }

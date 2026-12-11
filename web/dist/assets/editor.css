@@ -708,3 +708,14 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .mlay small { font-weight: 400; font-size: .64rem; opacity: .75; }
 .mlay.on { border-color: var(--accent, #f5b301); box-shadow: 0 0 0 1px var(--accent, #f5b301) inset; }
 .mlay.add { flex-direction: row; font-weight: 500; opacity: .85; }
+
+/* keyframe curve editor (pro.js curveSvg) */
+.kflist li { flex-wrap: wrap; }
+.kfcwrap { flex-basis: 100%; display: flex; gap: .5rem; align-items: flex-start; flex-wrap: wrap; margin: .3rem 0 .2rem 1.6rem; }
+svg.kfcurve { width: 150px !important; height: 110px !important; max-width: none; background: rgba(0,0,0,.25); border-radius: 8px; flex: none; }
+svg.kfcurve.thumb { width: 40px !important; height: 30px !important; margin-left: .3rem; flex: none; }
+.kfc-axis { stroke: rgba(255,255,255,.18); stroke-width: 1; fill: none; }
+.kfc-arm { stroke: rgba(255,255,255,.45); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
+.kfc-line { stroke: var(--accent, #f5b301); stroke-width: 2.5; fill: none; }
+.kfc-h { fill: #fff; stroke: var(--accent, #f5b301); stroke-width: 2; cursor: grab; }
+.kfcp { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; max-width: 220px; }

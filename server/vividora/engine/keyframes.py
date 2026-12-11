@@ -29,7 +29,11 @@ EASES = {
     "out": "Ease out (धीरे रुके)",
     "inout": "Ease in-out (smooth)",
     "hold": "Hold (एक दम बदले)",
+    "back": "Back (आगे जाकर लौटे)",
+    "bezier": "Custom curve (खुद बनाएँ)",
 }
+BZ_DEFAULT = [0.42, 0.0, 0.58, 1.0]
+BZ_STEPS = 12          # a custom curve is drawn as this many straight pieces (render); the editor draws it exactly
 MAX_POINTS = 120
 
 
@@ -52,7 +56,10 @@ def normalize(points: Any, default: float | None = None, lo: float | None = None
             continue
         if not (math.isfinite(t) and math.isfinite(v)):
             continue
-        out.append({"t": max(0.0, round(t, 4)), "v": _clamp(v, lo, hi), "ease": ease if ease in EASES else "linear"})
+        q = {"t": max(0.0, round(t, 4)), "v": _clamp(v, lo, hi), "ease": ease if ease in EASES else "linear"}
+        if q["ease"] == "bezier":
+            q["bz"] = _bz(p.get("bz") if isinstance(p, dict) else None)
+        out.append(q)
     out.sort(key=lambda p: p["t"])
     dedup: list[dict] = []
     for p in out:
@@ -75,6 +82,49 @@ def animated(points: list[dict]) -> bool:
     return len(points) >= 2 and any(abs(p["v"] - points[0]["v"]) > 1e-9 for p in points)
 
 
+def _bz(v) -> list[float]:
+    try:
+        x1, y1, x2, y2 = (float(z) for z in v)
+    except (TypeError, ValueError):
+        return list(BZ_DEFAULT)
+    return [max(0.0, min(1.0, x1)), max(-1.0, min(2.0, y1)), max(0.0, min(1.0, x2)), max(-1.0, min(2.0, y2))]
+
+
+def bezier_y(u: float, bz) -> float:
+    """CSS-style cubic-bezier(x1, y1, x2, y2) at progress u (0..1): solve x(s) = u, return y(s)."""
+    x1, y1, x2, y2 = _bz(bz)
+    u = max(0.0, min(1.0, u))
+
+    def cx(s_):
+        return 3 * x1 * s_ * (1 - s_) ** 2 + 3 * x2 * s_ * s_ * (1 - s_) + s_ ** 3
+    lo, hi = 0.0, 1.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if cx(mid) < u:
+            lo = mid
+        else:
+            hi = mid
+    s_ = (lo + hi) / 2
+    return 3 * y1 * s_ * (1 - s_) ** 2 + 3 * y2 * s_ * s_ * (1 - s_) + s_ ** 3
+
+
+def expand(points: list[dict]) -> list[dict]:
+    """A custom curve becomes BZ_STEPS straight pieces, so expr / sendcmd / stepped draw it like any other ease."""
+    if not any(p.get("ease") == "bezier" for p in points[:-1]):
+        return points
+    out: list[dict] = []
+    for a, b in zip(points, points[1:]):
+        if a.get("ease") != "bezier":
+            out.append(a)
+            continue
+        d = b["t"] - a["t"]
+        for i in range(BZ_STEPS):
+            u = i / BZ_STEPS
+            out.append({"t": round(a["t"] + d * u, 5), "v": a["v"] + (b["v"] - a["v"]) * bezier_y(u, a.get("bz")), "ease": "linear"})
+    out.append(points[-1])
+    return out
+
+
 def _ease_expr(u: str, ease: str) -> str:
     if ease == "in":
         return f"pow({u},3)"
@@ -84,6 +134,8 @@ def _ease_expr(u: str, ease: str) -> str:
         return f"({u}*{u}*(3-2*{u}))"
     if ease == "hold":
         return f"gte({u},1)"
+    if ease == "back":            # easeOutBack: passes the target by ~10 % and settles
+        return f"(1+2.70158*pow({u}-1,3)+1.70158*pow({u}-1,2))"
     return u
 
 
@@ -96,6 +148,8 @@ def _ease_py(u: float, ease: str) -> float:
         return u * u * (3 - 2 * u)
     if ease == "hold":
         return 1.0 if u >= 1 else 0.0
+    if ease == "back":
+        return 1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2
     return u
 
 
@@ -105,6 +159,7 @@ def expr(points: list[dict], var: str = "t", offset: float = 0.0, scale: float =
     mapped as v*scale+add."""
     if not points:
         return f"{add:.6g}"
+    points = expand(points)
     v0 = points[0]["v"] * scale + add
     terms = [f"{v0:.6g}"]
     for a, b in zip(points, points[1:]):
@@ -125,6 +180,7 @@ def q(e: str) -> str:
 def sample(points: list[dict], t: float, default: float = 0.0) -> float:
     if not points:
         return default
+    points = expand(points)
     v = points[0]["v"]
     for a, b in zip(points, points[1:]):
         d = max(1e-4, b["t"] - a["t"])
