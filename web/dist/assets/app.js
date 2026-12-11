@@ -691,6 +691,7 @@ function bindNew() {
       return it; }).catch((e) => { st.innerHTML = `<span style="color:var(--red,#e5534b)">${esc(e.message)}</span>`; throw e; }).finally(() => { reelBusy = null; b.disabled = false; });
     return reelBusy; };
   $("#mo-reel-go").onclick = () => reelFetch().catch(() => {});
+  $("#mo-libsong").addEventListener("change", (e) => { if (e.target.value && reelSong) { reelSong = null; $("#mo-reel").value = ""; $("#mo-reel-st").textContent = "Library वाला गाना लगेगा (link वाला हटाया)"; } });
   $("#mo-reel").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); reelFetch().catch(() => {}); } };
   if (/type=montage/.test(location.hash)) { const r = document.querySelector('input[name=ptype][value=montage]'); if (r) { r.checked = true; r.onchange(); } }
   $("#new").onsubmit = async (e) => {
@@ -737,7 +738,7 @@ function bindNew() {
 }
 function libPut(kind, file, onPct, extra = {}) {
   // big files go in 8 MB pieces (Cloudflare cuts a single request above 100 MB); small ones in one request with progress
-  if (file.size > 32 * 1024 * 1024) return libPutChunked(kind, file, onPct, extra);
+  if (file.size > 8 * 1024 * 1024) return libPutChunked(kind, file, onPct, extra);
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("PUT", `/api/library?kind=${kind}&filename=${encodeURIComponent(file.name)}${S.channel ? "&channel=" + S.channel : ""}`);
@@ -1478,7 +1479,7 @@ function bindLibrary() {
   const q = $("#lib-q"); if (q) q.oninput = () => { S.libQ = q.value; const grid = document.querySelector(".lgrid"); grid.innerHTML = (S.lib || []).filter(libFilter).map(libCard).join("") || `<p class="muted">इस खोज से कुछ नहीं मिला।</p>`; bindLibCards(); };
   const uk = $("#lib-upkind"); if (uk) uk.onchange = () => (S.libUpKind = uk.value);
   const up = $("#lib-up"); if (up) up.onchange = async () => { const kind = $("#lib-upkind")?.value || "sticker"; for (const f of up.files) { try {
-      if (f.size > 32 * 1024 * 1024) { const chan = S.channel; S.channel = null; try { await libPut(kind, f, (pc) => toast(`${f.name} — ${pc}%`, 1500), { scope: libUpScope() }); } finally { S.channel = chan; } }
+      if (f.size > 8 * 1024 * 1024) { const chan = S.channel; S.channel = null; try { await libPut(kind, f, (pc) => toast(`${f.name} — ${pc}%`, 1500), { scope: libUpScope() }); } finally { S.channel = chan; } }
       else { const r = await fetch(`/api/library?kind=${kind}&filename=${encodeURIComponent(f.name)}&scope=${encodeURIComponent(libUpScope())}&channel=`, { method: "PUT", headers: { authorization: "Bearer " + S.token, "content-type": "application/octet-stream" }, body: f }); const d = await r.json(); if (!r.ok) throw new Error(d.error); }
       toast(`${f.name} जुड़ गया`); } catch (e) { toast(e.message); } } load().then(render); };
   const st = $("#lib-starter"); if (st) st.onclick = async () => { st.disabled = true; const r = await api("POST", "/library/starter"); toast(`${r.added} नए items जुड़े`); load().then(render); };

@@ -1,5 +1,113 @@
 [
  {
+  "family": "Vividora Mayur",
+  "script": "hi",
+  "cat": "kalakar",
+  "files": {
+   "regular": "VividoraMayur-Regular.ttf",
+   "bold": "VividoraMayur-Bold.ttf"
+  },
+  "license": "OFL-1.1",
+  "kalakar": true,
+  "hindi": "मयूर",
+  "base": "Tillana",
+  "latin": true,
+  "marks": {
+   "t1": "\\u1CD0",
+   "t2": "\\u1CD1",
+   "t3": "\\u1CD2",
+   "t4": "\\u1CD4",
+   "i1": "\\u1CD5",
+   "plain": "\\u1CD6"
+  }
+ },
+ {
+  "family": "Vividora Rekha",
+  "script": "hi",
+  "cat": "kalakar",
+  "files": {
+   "regular": "VividoraRekha-Regular.ttf",
+   "bold": "VividoraRekha-Bold.ttf"
+  },
+  "license": "OFL-1.1",
+  "kalakar": true,
+  "hindi": "रेखा",
+  "base": "Amita",
+  "latin": true,
+  "marks": {
+   "t1": "\\u1CD0",
+   "t2": "\\u1CD1",
+   "t3": "\\u1CD2",
+   "t4": "\\u1CD4",
+   "i1": "\\u1CD5",
+   "plain": "\\u1CD6"
+  }
+ },
+ {
+  "family": "Vividora Lekhni",
+  "script": "hi",
+  "cat": "kalakar",
+  "files": {
+   "regular": "VividoraLekhni-Regular.ttf",
+   "bold": "VividoraLekhni-Bold.ttf"
+  },
+  "license": "OFL-1.1",
+  "kalakar": true,
+  "hindi": "लेखनी",
+  "base": "Kalam",
+  "latin": true,
+  "marks": {
+   "t1": "\\u1CD0",
+   "t2": "\\u1CD1",
+   "t3": "\\u1CD2",
+   "t4": "\\u1CD4",
+   "i1": "\\u1CD5",
+   "plain": "\\u1CD6"
+  }
+ },
+ {
+  "family": "Vividora Shahi",
+  "script": "hi",
+  "cat": "kalakar",
+  "files": {
+   "regular": "VividoraShahi-Regular.ttf"
+  },
+  "license": "OFL-1.1",
+  "kalakar": true,
+  "hindi": "शाही",
+  "base": "RozhaOne",
+  "latin": true,
+  "marks": {
+   "t1": "\\u1CD0",
+   "t2": "\\u1CD1",
+   "t3": "\\u1CD2",
+   "t4": "\\u1CD4",
+   "i1": "\\u1CD5",
+   "plain": "\\u1CD6"
+  }
+ },
+ {
+  "family": "Vividora Toofan",
+  "script": "hi",
+  "cat": "kalakar",
+  "files": {
+   "regular": "VividoraToofan-Regular.ttf"
+  },
+  "license": "OFL-1.1",
+  "kalakar": true,
+  "hindi": "तूफ़ान",
+  "base": "YatraOne",
+  "latin": true,
+  "marks": {
+   "t1": "\\u1CD0",
+   "t2": "\\u1CD1",
+   "t3": "\\u1CD2",
+   "t4": "\\u1CD4",
+   "i1": "\\u1CD5",
+   "plain": "\\u1CD6"
+  }
+ },
+ {
   "family": "Akshar",
   "script": "hi",
   "cat": "clean",

@@ -7,18 +7,25 @@ const FS = 200; // layer font size in px — everything is drawn at this size, t
 let F = null;
 
 const SAMPLE = { hi: "आपका नाम", en: "Your Name" };
-const CATS_ORDER = ["clean", "display", "elegant", "handwriting", "script", "calligraphy", "bold", "comic", "cute", "retro", "tech", "army", "horror", "gothic"];
+const CATS_ORDER = ["kalakar", "clean", "display", "elegant", "handwriting", "script", "calligraphy", "bold", "comic", "cute", "retro", "tech", "army", "horror", "gothic"];
 const SIZES = { sticker: [0, 0, "Sticker (transparent)"], sq: [1080, 1080, "1:1 Post"], story: [1080, 1920, "9:16 Story/Reel"], wide: [1920, 1080, "16:9 YouTube"], portrait: [1080, 1350, "4:5 Insta"] };
 const FLOURISH = [["none", "कोई नहीं"], ["curl", "🌀 Curl ऊपर"], ["curldown", "🌀 Curl नीचे"], ["swirl", "〰 Swirl"], ["spiral", "🐚 Spiral"], ["drop", "💧 Drop"], ["leaf", "🍃 पत्ती"], ["wave", "🌊 लहर"], ["hook", "⤵ Hook"]];
 const UNDER = [["none", "कोई नहीं"], ["swoosh", "Swoosh"], ["wave", "लहर"], ["loop", "बीच में loop"], ["double", "दो लकीरें"], ["tail", "पूँछ (दाएँ)"]];
 
-const DEF = () => ({ font: "Rozha One", bold: false, spacing: 0, lineh: 1.15, align: "center", size: 0.82, posy: 0.5, curve: 0,
+const DEF = () => ({ font: "Vividora Mayur", bold: false, spacing: 0, lineh: 1.15, align: "center", size: 0.82, posy: 0.5, curve: 0,
   fill: { type: "grad", c1: "#fff3b0", c2: "#f5b700", c3: "#b86b00", angle: 90 },
   stroke: { w: 4, c: "#3a1f00" }, stroke2: { w: 0, c: "#ffffff" }, shadow: { on: true, x: 4, y: 8, blur: 14, c: "#000000" },
   depth: { d: 0, c: "#6b3a00", angle: 60 }, glow: { b: 0, c: "#ffd54a" },
-  fl: { start: "curl", end: "curl", under: "swoosh", len: 1, thick: 1, color: "" }, canvas: { preset: "sticker", bg: "grad", bg1: "#1a1033", bg2: "#5b1a4a", img: null } });
+  fl: { start: "none", end: "none", under: "none", len: 1, thick: 1, color: "" }, canvas: { preset: "sticker", bg: "grad", bg1: "#1a1033", bg2: "#5b1a4a", img: null } });
 
+const NOFL = { start: "none", end: "none", under: "none", len: 1, thick: 1, color: "" };
 const PRESETS = {
+  "कलाकार मयूर": { font: "Vividora Mayur", bold: true, fill: { type: "grad", c1: "#ffe9a8", c2: "#e0a100", c3: "#9c5b00", angle: 90 }, stroke: { w: 3, c: "#3b2200" }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, shadow: { on: true, x: 3, y: 8, blur: 12, c: "#000000" }, fl: NOFL },
+  "शाही 3D": { font: "Vividora Shahi", fill: { type: "grad", c1: "#fff6c2", c2: "#f2c230", c3: "#a76a00", angle: 90 }, stroke: { w: 4, c: "#4a2b00" }, stroke2: { w: 0 }, depth: { d: 9, c: "#5e3600", angle: 60 }, glow: { b: 0 }, shadow: { on: true, x: 0, y: 10, blur: 18, c: "#000000" }, fl: NOFL },
+  "रेखा Royal": { font: "Vividora Rekha", bold: true, fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 4, c: "#c9a227" }, stroke2: { w: 8, c: "#3b0a45" }, depth: { d: 0 }, glow: { b: 0 }, fl: NOFL },
+  "तूफ़ान Neon": { font: "Vividora Toofan", fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 3, c: "#ff2bd6" }, stroke2: { w: 0 }, glow: { b: 30, c: "#ff2bd6" }, depth: { d: 0 }, shadow: { on: false }, canvas: { bg: "solid", bg1: "#0b0420" }, fl: NOFL },
+  "लेखनी आग": { font: "Vividora Lekhni", bold: true, fill: { type: "grad", c1: "#fff200", c2: "#ff7a00", c3: "#e00000", angle: 90 }, stroke: { w: 3, c: "#3a0000" }, stroke2: { w: 0 }, glow: { b: 18, c: "#ff6a00" }, depth: { d: 0 }, fl: NOFL },
+  "मयूर गुलाबी": { font: "Vividora Mayur", fill: { type: "grad", c1: "#ff7eb3", c2: "#c2185b", c3: "", angle: 90 }, stroke: { w: 0 }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, shadow: { on: true, x: 2, y: 5, blur: 10, c: "#00000088" }, fl: NOFL },
   "सुनहरा 3D": { font: "Rozha One", fill: { type: "grad", c1: "#fff6c2", c2: "#f2c230", c3: "#a76a00", angle: 90 }, stroke: { w: 4, c: "#4a2b00" }, stroke2: { w: 0 }, depth: { d: 9, c: "#5e3600", angle: 60 }, glow: { b: 0 }, shadow: { on: true, x: 0, y: 10, blur: 18, c: "#000000" }, fl: { start: "curl", end: "curl", under: "none", len: 1, thick: 1, color: "" } },
   "Royal सिरे": { font: "Tillana", bold: true, fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 4, c: "#c9a227" }, stroke2: { w: 7, c: "#3b0a45" }, depth: { d: 0 }, glow: { b: 0 }, fl: { start: "curl", end: "spiral", under: "swoosh", len: 1, thick: 1, color: "" } },
   "Neon": { font: "Yatra One", fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 3, c: "#ff2bd6" }, stroke2: { w: 0 }, glow: { b: 34, c: "#ff2bd6" }, depth: { d: 0 }, shadow: { on: false }, canvas: { bg: "solid", bg1: "#0b0420" }, fl: { start: "spiral", end: "spiral", under: "none", len: 1, thick: 0.9, color: "" } },
@@ -178,8 +185,16 @@ function gradFor(g, d, L) { const f = d.fill; if (f.type !== "grad") return f.c1
   const dx = Math.cos(a) * rx, dy = Math.sin(a) * ry; const gr = g.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
   const cs = [f.c1, f.c2, f.c3].filter(Boolean); cs.forEach((c, i) => gr.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), c)); return gr; }
 
+// Kalakar fonts: the first letter of every line gets the head-line curl (VS5), unless the creator chose its form
+function autoInit(d, text) {
+  if (d.autoInit === false || !isKalakar(d.font)) return text;
+  return text.split("\n").map((ln) => { const ss = segs(ln); const k = ss.findIndex((x) => /[\u0900-\u097F]/.test(x.s)); if (k < 0 || letterForm(ss[k].s) !== "auto") return ln;
+    return ln.slice(0, ss[k].i) + withForm(ss[k].s, "i1") + ln.slice(ss[k].i + ss[k].s.length); }).join("\n");
+}
+
 // the text alone, transparent, cropped → canvas
 export function renderLayer(d, text) {
+  text = isKalakar(d.font) ? autoInit(d, text) : stripMarks(text);
   const L = layout(d, text); const c = document.createElement("canvas"); c.width = L.W; c.height = L.H; const g = c.getContext("2d");
   const o1 = d.stroke.w || 0, o2 = d.stroke2.w || 0, outer = 2 * (o1 + o2);
   const paintSolid = (style, stroke) => { g.fillStyle = style; g.strokeStyle = style; paintBlock(g, d, L, { stroke }); };
@@ -249,6 +264,12 @@ const css = `
 .fst-flb{display:flex;flex-wrap:wrap;gap:.3rem}
 .fst-flb button{border:1px solid var(--fst-line);background:transparent;color:inherit;border-radius:9px;padding:.3rem .55rem;cursor:pointer;font-size:.8rem}
 .fst-flb button.on{background:var(--accent,#7c5cff);border-color:transparent;color:#fff}
+.fst-letters{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;font-size:1.6rem;font-feature-settings:"calt" 0}
+.fst-letters button{min-width:2.4rem;padding:.15rem .45rem;border-radius:10px;border:1px solid var(--fst-line);background:transparent;color:inherit;cursor:pointer;font:inherit;line-height:1.5}
+.fst-letters button.on{border-color:var(--accent,#7c5cff);background:color-mix(in srgb,var(--accent,#7c5cff) 25%,transparent)}
+.fst-letters button.has{box-shadow:inset 0 -3px 0 #f5b700}
+.fst-letters .sp{width:.8rem}
+.fst-kalhint{border:1px dashed var(--accent,#7c5cff);border-radius:10px;padding:.55rem .7rem;margin-bottom:.45rem;font-size:.85rem}
 .fst-flbox{border-color:color-mix(in srgb,var(--accent,#7c5cff) 60%,transparent)!important}
 .fst-ai{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.55rem;border:1px dashed var(--fst-line);border-radius:10px}
 .fst-ai-res{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:.4rem;width:100%}
@@ -319,7 +340,8 @@ function designHtml() {
   <div class="fst-gal" id="fst-gal">${Object.keys(PRESETS).map((k) => `<button class="fst-gc ${F.preset === k ? "on" : ""}" data-fpre="${esc(k)}"><canvas data-gal="${esc(k)}" width="300" height="140"></canvas><span>${esc(k)}</span></button>`).join("")}</div>
   <div class="fst-d"><div class="fst-prev" id="fst-prev"><canvas id="fst-cv"></canvas></div>
   <div class="fst-ctl">
-    <details open class="fst-flbox"><summary>✒ Curve वाले सिरे (शब्द के दोनों तरफ़ घूमी लकीर)</summary>
+    ${isKalakar(d.font) ? letterPickerHtml() : `<div class="fst-kalhint">✒ अक्षर-अक्षर पर पूँछ / loop / swash (AMS जैसा) के लिए <b>कलाकार</b> font चुनें — <button class="btn small" data-kalgo>Vividora Mayur लगाओ</button></div>`}
+    <details ${isKalakar(d.font) ? "" : "open"} class="fst-flbox"><summary>〰 ऊपर से जोड़ी जाने वाली सजावट (हर font पर)</summary>
       <p class="small muted" style="margin:.35rem 0">शुरू (बाएँ)</p>${flBtns("fl.start", FLOURISH)}
       <p class="small muted" style="margin:.5rem 0 .35rem">आख़िर (दाएँ)</p>${flBtns("fl.end", FLOURISH)}
       <p class="small muted" style="margin:.5rem 0 .35rem">नीचे की सजावट</p>${flBtns("fl.under", UNDER)}
@@ -348,6 +370,27 @@ function fancyHtml() {
   return `<p class="small muted">ये Unicode अक्षर हैं — Instagram bio, WhatsApp, YouTube title में copy-paste करें, कोई font install नहीं करना।${lat ? "" : " (English अक्षरों के style सिर्फ़ English पर लगते हैं; हिंदी पर नीचे वाली सजावट लगती है।)"}</p>
     <h4 style="margin:.6rem 0 .3rem">सजावट — हिंदी या English किसी पर भी</h4><div class="fst-fancy">${FRAMES.map((f) => row("Frame", f.replace("{}", t))).join("")}</div>
     ${lat ? `<h4 style="margin:.9rem 0 .3rem">English styles</h4><div class="fst-fancy">${EN_STYLES.map(([n, fn]) => row(n, fn(t))).join("")}</div>` : ""}`;
+}
+
+// ---------- Kalakar fonts: per-letter swash forms, picked with a variation selector after the letter ----------
+// an invisible marker at the END of the letter picks its form (Vedic signs, drawn as nothing in Kalakar fonts)
+const VSEL = { auto: "", t1: "\u1CD0", t2: "\u1CD1", t3: "\u1CD2", t4: "\u1CD4", i1: "\u1CD5", plain: "\u1CD6" };
+const VNAMES = [["auto", "अपने-आप"], ["t1", "〰 लंबी पूँछ"], ["t2", "➰ Loop"], ["t3", "↗ दाएँ swash"], ["t4", "💧 लटकन"], ["i1", "🌀 शिरोरेखा घुमाव"], ["plain", "✕ सादा"]];
+const isKalakar = (fam) => !!(F?.cat0?.fonts || catCache?.fonts || []).find((f) => f.family === fam && f.kalakar);
+const VS_RE = /[\u1CD0-\u1CD6\uFE00-\uFE0F]/g;
+export const stripMarks = (t) => String(t || "").replace(VS_RE, "");
+function segs(text) { return window.Intl?.Segmenter ? [...new Intl.Segmenter("hi", { granularity: "grapheme" }).segment(text)].map((x) => ({ s: x.segment, i: x.index })) : [...text].map((c, i) => ({ s: c, i })); }
+function letterForm(g) { const m = g.match(/[\u1CD0-\u1CD6]/); if (!m) return "auto"; return Object.keys(VSEL).find((k) => VSEL[k] === m[0]) || "auto"; }
+function withForm(g, form) { const base = stripMarks(g); return form === "auto" || !/[\u0900-\u097F]/.test(base) ? base : base + VSEL[form]; }
+function letterPickerHtml() {
+  const { esc } = F.ctx; const text = F.text.trim() ? F.text : SAMPLE.hi; const ss = segs(text);
+  const sel = F.letterSel; const cur = sel != null && ss[sel] ? letterForm(ss[sel].s) : null;
+  return `<details open class="fst-flbox"><summary>✒ अक्षर पर सजावट (AMS जैसा) — किसी अक्षर पर tap करें</summary>
+    <p class="small muted" style="margin:.35rem 0">कलाकार font अपने-आप हर शब्द के आख़िरी अक्षर पर swash और line के पहले अक्षर पर घुमाव लगाता है। किसी भी अक्षर को अलग रूप देना हो तो उसे चुनें:</p>
+    <div class="fst-letters" style="font-family:'${esc(F.d.font)}'">${ss.map((x, i) => (/^\s+$/.test(x.s) ? `<span class="sp"></span>` : `<button data-letter="${i}" class="${sel === i ? "on" : ""} ${letterForm(x.s) !== "auto" ? "has" : ""}">${esc(stripMarks(x.s))}</button>`)).join("")}</div>
+    ${cur != null ? `<p class="small muted" style="margin:.5rem 0 .35rem">“${esc(stripMarks(ss[sel].s))}” का रूप:</p><div class="fst-flb">${VNAMES.map(([k, l]) => `<button data-lform="${k}" class="${cur === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <p class="small muted" style="margin:.4rem 0 0">पूँछ / loop / swash / लटकन पाई वाले अक्षरों (प त म न स ग ज प्र क्ष, ता ती…) पर बनते हैं; र ट ड द ह जैसे बिना पाई वाले पर नहीं। घुमाव शब्द के पहले अक्षर पर।</p>` : ""}
+    <div class="fst-row" style="margin-top:.5rem"><label class="small"><input type="checkbox" data-fk="autoInit" ${F.d.autoInit === false ? "" : "checked"}> हर line के पहले अक्षर पर शिरोरेखा घुमाव</label><button class="btn small quiet" data-lclear>सारे अक्षर अपने-आप पर</button></div></details>`;
 }
 
 function presetDesign(name, canvas) {
@@ -407,7 +450,7 @@ function bind() {
   $$("[data-ftab]", r).forEach((b) => (b.onclick = () => { F.tab = b.dataset.ftab; draw(); }));
   const ta = $("#fst-text", r);
   ta.oninput = async (e) => {
-    F.text = ta.value; refreshText();
+    F.text = ta.value; F.letterSel = null; refreshText();
     if (!F.translit || e.inputType === "deleteContentBackward") return;
     const v = ta.value; const last = v.slice(-1); if (!/[\s,.!?।]/.test(last) || ta.selectionStart !== v.length) return;
     const m = v.slice(0, -1).match(/([A-Za-z]+)$/); if (!m) return;
@@ -458,6 +501,12 @@ function bindDesign() {
   $$("[data-fpre]", r).forEach((b) => (b.onclick = () => { F.d = presetDesign(b.dataset.fpre, F.d.canvas); F.preset = b.dataset.fpre; save(); draw(); }));
   $$("[data-flset]", r).forEach((b) => (b.onclick = () => { set(b.dataset.flset, b.dataset.v); $$(`[data-flset="${b.dataset.flset}"]`, r).forEach((x) => x.classList.toggle("on", x === b)); schedule(); }));
   setTimeout(renderGallery, 50);
+  const kg = $("[data-kalgo]", r); if (kg) kg.onclick = () => { F.d.font = "Vividora Mayur"; F.d.fl = { ...F.d.fl, start: "none", end: "none", under: "none" }; save(); draw(); };
+  $$("[data-letter]", r).forEach((b) => (b.onclick = () => { F.letterSel = +b.dataset.letter; draw(); }));
+  $$("[data-lform]", r).forEach((b) => (b.onclick = () => {
+    const ss = segs(F.text.trim() ? F.text : SAMPLE.hi); if (!F.text.trim()) F.text = SAMPLE.hi; const x = ss[F.letterSel]; if (!x) return;
+    F.text = F.text.slice(0, x.i) + withForm(x.s, b.dataset.lform) + F.text.slice(x.i + x.s.length); draw(); }));
+  const lc = $("[data-lclear]", r); if (lc) lc.onclick = () => { F.text = F.text.replace(VS_RE, ""); F.letterSel = null; draw(); };
   const bi = $("#fst-bgimg", r); if (bi) bi.onchange = () => { const f = bi.files[0]; if (!f) return; const img = new Image(); img.onload = () => { F.bgImg = img; schedule(); }; img.src = URL.createObjectURL(f); };
   $("#fst-reset", r).onclick = () => { F.d = DEF(); save(); draw(); };
   $("#fst-png", r).onclick = async () => { const b = await exportBlob(); if (!b) return; const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = (F.text.trim().split("\n")[0] || "stylish-text").slice(0, 40) + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };

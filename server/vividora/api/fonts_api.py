@@ -24,7 +24,7 @@ from .deps import ApiError, ok, rate_limit, require
 
 FONTS_DIR = Path(__file__).resolve().parents[2] / "fonts"
 _FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(ttf|otf)$")
-CATS = {"clean": "Simple", "display": "Display / Bold", "elegant": "Elegant / Serif", "handwriting": "हाथ की लिखावट",
+CATS = {"kalakar": "✒ कलाकार (swash वाले)", "clean": "Simple", "display": "Display / Bold", "elegant": "Elegant / Serif", "handwriting": "हाथ की लिखावट",
         "script": "Script", "calligraphy": "Calligraphy", "bold": "Heavy / Bold", "comic": "Comic", "cute": "Cute / गोल",
         "retro": "Retro", "tech": "Tech / Gaming", "army": "Stencil / Army", "horror": "Horror", "gothic": "Gothic"}
 
@@ -52,7 +52,8 @@ async def font_catalog(request: Request, user: dict):
     for r in rows:
         meta = json.loads(r["meta"] or "{}") if isinstance(r["meta"], str) else (r["meta"] or {})
         own.append({"family": meta.get("family") or r["name"], "script": "own", "cat": "own", "url": f"/api/library/{r['id']}/file", "id": r["id"]})
-    fonts = [{**c, "urls": {k: f"/api/fonts/f/{v}" for k, v in c["files"].items()}} for c in catalog()]
+    # ?v= changes whenever a font file is rebuilt, so the long browser cache never keeps an old version
+    fonts = [{**c, "urls": {k: f"/api/fonts/f/{v}?v={int((FONTS_DIR / v).stat().st_mtime)}" for k, v in c["files"].items()}} for c in catalog()]
     return ok({"fonts": fonts, "own": own, "cats": CATS})
 
 

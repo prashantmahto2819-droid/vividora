@@ -2375,7 +2375,7 @@ async function libUpload(kind, file) {
     let sc = "ws"; try { sc = localStorage.getItem("vividora_lib_scope") || "ws"; } catch {}
     const put = (scope) => fetch(`/api/library?kind=${kind}&filename=${encodeURIComponent(file.name)}&scope=${encodeURIComponent(scope)}`, { method: "PUT", headers: { authorization: "Bearer " + E.ctx.S.token, "content-type": "application/octet-stream" }, body: file });
     let data;
-    if (file.size > 32 * 1024 * 1024) {
+    if (file.size > 8 * 1024 * 1024) {
       // big file: 8 MB pieces (Cloudflare cuts one request above 100 MB), continues where it stopped
       const { api } = E.ctx; const bar = (pc) => { prog.innerHTML = `<p class="small muted">${file.name} upload — ${pc}%</p><div class="progress"><i style="width:${pc}%"></i></div>`; };
       let up; try { up = await api("POST", "/library/uploads", { kind, filename: file.name, size: file.size, scope: sc }); } catch (e) { if (sc === "ws") throw e; up = await api("POST", "/library/uploads", { kind, filename: file.name, size: file.size, scope: "ws" }); }

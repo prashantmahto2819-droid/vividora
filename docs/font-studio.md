@@ -15,6 +15,14 @@ India Font जैसा stylish हिंदी + English text studio — दो
 - **Canvas:** transparent sticker, 1:1, 9:16, 16:9, 4:5 — gradient / रंग / अपनी photo background.
 - **✨ Stylish text (copy):** Instagram bio / WhatsApp के लिए Unicode — 𝓢𝓬𝓻𝓲𝓹𝓽, 𝕯𝖔𝖚𝖇𝖑𝖊, Ⓒⓘⓡⓒⓛⓔ… और ꧁༺ हिंदी ༻꧂ जैसे 30 frames.
 
+## ✒ Vividora कलाकार fonts (AMS जैसे swash वाले)
+5 families, 8 fonts — **Vividora Mayur** (Regular, Bold), **Rekha** (Regular, Bold), **Lekhni** (Regular, Bold), **Shahi**, **Toofan**.
+Free OFL fonts (Tillana, Amita, Kalam, Rozha One, Yatra One) में हर पाई वाले अक्षर के 4 सजावटी रूप और शिरोरेखा का घुमाव जोड़कर बने हैं (`tools/build_kalakar.py`):
+- **अपने-आप:** हर शब्द का आख़िरी अक्षर (त, म, ा, ी, प्र, क्ष…) दाएँ swash के साथ; Font Studio हर line के पहले अक्षर पर शिरोरेखा घुमाव लगाता है (switch से बंद).
+- **अक्षर पर सजावट:** Font Studio → Design → कलाकार font चुनें → किसी अक्षर पर tap → लंबी पूँछ / Loop / दाएँ swash / लटकन / शिरोरेखा घुमाव / सादा.
+  यह अक्षर के आख़िर में एक अदृश्य निशान (Vedic चिह्न U+1CD0…1CD6) जोड़ता है; कलाकार font उसे देखकर वही रूप बनाता है — browser, editor और video render तीनों में एक जैसा.
+- पाई वाले अक्षरों पर ही पूँछ बनती है; र ट ड द ह जैसे बिना पाई वाले अक्षरों पर नहीं.
+
 ## AMS fonts के बारे में
 India Font ऐप के **AMS fonts** उनकी कंपनी (ArtoMania Studio) के अपने paid fonts हैं, अपनी encoding के साथ — इन्हें Vividora में नहीं डाला जा सकता. उनकी "घूमे हुए सिरे" वाली पहचान यहाँ **सजावटी सिरे** engine से free fonts पर बनती है.
 आपके पास कोई खरीदा हुआ **Unicode** font हो तो Library में upload करें (kind: font) — Font Studio में "मेरे fonts" में और editor में दिखेगा.
