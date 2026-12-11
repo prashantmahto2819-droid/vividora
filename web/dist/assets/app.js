@@ -735,8 +735,9 @@ function bindNew() {
     } catch (err) { $("#up-progress").innerHTML = `<div class="note err">${esc(err.message)} — फिर से कोशिश करें, upload वहीं से आगे चलेगा।</div>`; $("#start").disabled = false; }
   };
 }
-function libPut(kind, file, onPct) {
-  // library upload with progress (fetch has no upload progress)
+function libPut(kind, file, onPct, extra = {}) {
+  // big files go in 8 MB pieces (Cloudflare cuts a single request above 100 MB); small ones in one request with progress
+  if (file.size > 32 * 1024 * 1024) return libPutChunked(kind, file, onPct, extra);
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("PUT", `/api/library?kind=${kind}&filename=${encodeURIComponent(file.name)}${S.channel ? "&channel=" + S.channel : ""}`);
@@ -746,6 +747,21 @@ function libPut(kind, file, onPct) {
     x.onerror = () => reject(new Error("network — upload टूट गया, फिर कोशिश करें"));
     x.send(file);
   });
+}
+async function libPutChunked(kind, file, onPct, extra = {}) {
+  const up = await api("POST", "/library/uploads", { kind, filename: file.name, size: file.size, channel: S.channel || null, scope: extra.scope, tags: extra.tags });
+  let off = up.received, tries = 0;
+  while (off < file.size) {
+    const part = file.slice(off, Math.min(file.size, off + up.chunk)); const hash = await sha256Hex(part);
+    try { const r = await api("PUT", `/library/uploads/${up.upload_id}/chunk`, null, { data: part, offset: off, sha256: hash }); off = r.received; tries = 0; onPct(Math.round(off / file.size * 100)); }
+    catch (err) {
+      if (err.received != null) { off = err.received; if (err.code === "hash" && ++tries > 3) throw new Error("upload में data ख़राब हो रहा है — network बदलकर फिर कोशिश करें"); continue; }
+      if (++tries > 3) throw new Error("network — upload रुका; फिर से दबाएँ, वहीं से आगे चलेगा");
+      await new Promise((res) => setTimeout(res, 1000 * 2 ** (tries - 1)));
+      try { off = (await api("GET", `/library/uploads/${up.upload_id}`)).received; } catch { /* still offline */ }
+    }
+  }
+  return api("POST", `/library/uploads/${up.upload_id}/finish`, {});
 }
 // Resumable upload: 8 MB chunks, each with its SHA-256 so a damaged chunk is re-sent; a dropped connection retries
 // with backoff and continues from the byte the server has (also after a page reload — the server remembers).
@@ -1461,7 +1477,10 @@ function bindLibrary() {
   document.querySelectorAll("[data-lscope]").forEach((b) => (b.onclick = () => { S.libScope = b.dataset.lscope; if (S.libScope) lsSet("vividora_lib_scope", S.libScope); render(); }));
   const q = $("#lib-q"); if (q) q.oninput = () => { S.libQ = q.value; const grid = document.querySelector(".lgrid"); grid.innerHTML = (S.lib || []).filter(libFilter).map(libCard).join("") || `<p class="muted">इस खोज से कुछ नहीं मिला।</p>`; bindLibCards(); };
   const uk = $("#lib-upkind"); if (uk) uk.onchange = () => (S.libUpKind = uk.value);
-  const up = $("#lib-up"); if (up) up.onchange = async () => { const kind = $("#lib-upkind")?.value || "sticker"; for (const f of up.files) { try { const r = await fetch(`/api/library?kind=${kind}&filename=${encodeURIComponent(f.name)}&scope=${encodeURIComponent(libUpScope())}&channel=`, { method: "PUT", headers: { authorization: "Bearer " + S.token, "content-type": "application/octet-stream" }, body: f }); const d = await r.json(); if (!r.ok) throw new Error(d.error); toast(`${f.name} जुड़ गया`); } catch (e) { toast(e.message); } } load().then(render); };
+  const up = $("#lib-up"); if (up) up.onchange = async () => { const kind = $("#lib-upkind")?.value || "sticker"; for (const f of up.files) { try {
+      if (f.size > 32 * 1024 * 1024) { const chan = S.channel; S.channel = null; try { await libPut(kind, f, (pc) => toast(`${f.name} — ${pc}%`, 1500), { scope: libUpScope() }); } finally { S.channel = chan; } }
+      else { const r = await fetch(`/api/library?kind=${kind}&filename=${encodeURIComponent(f.name)}&scope=${encodeURIComponent(libUpScope())}&channel=`, { method: "PUT", headers: { authorization: "Bearer " + S.token, "content-type": "application/octet-stream" }, body: f }); const d = await r.json(); if (!r.ok) throw new Error(d.error); }
+      toast(`${f.name} जुड़ गया`); } catch (e) { toast(e.message); } } load().then(render); };
   const st = $("#lib-starter"); if (st) st.onclick = async () => { st.disabled = true; const r = await api("POST", "/library/starter"); toast(`${r.added} नए items जुड़े`); load().then(render); };
   const go = $("#lw-go"); if (go) { const run = async () => { S.lwSrc = $("#lw-src").value; S.lwQ = $("#lw-q").value; go.disabled = true; go.textContent = "खोज रहे हैं…"; try { S.libWeb = await api("GET", `/library/search?source=${S.lwSrc}&q=${encodeURIComponent(S.lwQ)}`); } catch (e) { toast(e.message); S.libWeb = []; } render(); }; go.onclick = run; $("#lw-q").onkeydown = (e) => { if (e.key === "Enter") run(); }; }
   document.querySelectorAll("[data-wplay]").forEach((b) => (b.onclick = () => { const x = S.libWeb[+b.dataset.wplay]; if (libAudio) { libAudio.pause(); if (libAudio.dataset.u === x.url) { libAudio = null; return; } } libAudio = new Audio(x.preview || x.url); libAudio.dataset.u = x.url; libAudio.play(); }));

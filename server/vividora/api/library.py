@@ -7,6 +7,7 @@ projects (render payloads reference them by id).
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 import time
@@ -878,6 +879,15 @@ async def upload(request: Request, user: dict):
                 path.unlink(missing_ok=True)
                 raise ApiError(413, "file too large")
             f.write(part)
+    tags = (request.query_params.get("tags") or "")[:200]
+    item = await _finalize_upload(user, kind, name, ext, path, rel, item_id, written, tags, up_scope,
+                                  request.query_params.get("channel") or None)
+    return ok(_view(item), 201)
+
+
+async def _finalize_upload(user, kind, name, ext, path, rel, item_id, written, tags, up_scope, channel):
+    """A library file whose bytes are on disk → probed, checked, (music) analysed, recorded. Shared by the one-shot PUT
+    and the chunked upload."""
     try:
         meta = _probe_meta(path, kind)
         if ext in (".webm", ".opus", ".ogg") and not meta.get("duration"):
@@ -893,20 +903,126 @@ async def upload(request: Request, user: dict):
     except ApiError:
         path.unlink(missing_ok=True)  # a rejected LUT / fake file never stays in the library
         raise
-    tags = (request.query_params.get("tags") or "")[:200]
     if kind == "music":
         meta = {**meta, **(await run_in_threadpool(_music_meta, path, name, tags))}
     item = {"id": item_id, "workspace_id": user["workspace_id"], "kind": kind, "name": name,
             "path": rel, "size": written, "mime": storage.guess_mime(rel),
             "meta": meta, "created_by": user["id"], "created_at": db.now(),
             "tags": tags, "source": "upload", "license": "own",
-            "channel_id": request.query_params.get("channel") or None, "scope": up_scope}
+            "channel_id": channel, "scope": up_scope}
     with db.tx() as c:
         db.insert(c, "library", item)
         service.log(c, user["workspace_id"], "library.add", user_id=user["id"],
                     detail={"kind": kind, "name": name})
     from ..engine import proxies
     proxies.schedule(item)          # a 4K / HEVC video gets a light preview copy in the background
+    return item
+
+
+# ---- chunked library upload: big files (a song taken from a reel video, 4K b-roll …) go in 8 MB pieces, so a proxy's
+# per-request limit (Cloudflare: 100 MB) never cuts them, and a dropped connection continues from the last byte ----
+_LUP_CHUNK = 8 * 1024 * 1024
+
+
+def _lup_dir(ws: str) -> Path:
+    return storage.abs_path(str(Path(f"ws_{ws}") / "library" / "_partial"))
+
+
+def _lup_get(user, upload_id: str) -> tuple[dict, Path]:
+    if not re.fullmatch(r"[0-9a-f]{32}", upload_id or ""):
+        raise ApiError(404, "upload नहीं मिला")
+    d = _lup_dir(user["workspace_id"])
+    meta_p = d / f"{upload_id}.json"
+    if not meta_p.exists():
+        raise ApiError(404, "upload नहीं मिला — फिर से शुरू करें")
+    info = json.loads(meta_p.read_text())
+    if info.get("user") != user["id"]:
+        raise ApiError(404, "upload नहीं मिला")
+    return info, d / f"{upload_id}.part"
+
+
+@require("editor")
+async def lup_start(request: Request, user: dict):
+    """POST {kind, filename, size, scope?, channel?, tags?} → {upload_id, received, chunk}. Same file again → resumes."""
+    data = json.loads(await request.body() or b"{}")
+    kind = str(data.get("kind") or "")
+    if kind not in KINDS:
+        raise ApiError(422, f"kind must be one of {', '.join(KINDS)}")
+    from .teams_api import check_scope
+    scope = check_scope(user, data.get("scope"))
+    name = storage.safe_name(str(data.get("filename") or ""), f"{kind}.bin")
+    ext = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in KINDS[kind]:
+        raise ApiError(422, f"{kind} के लिए {', '.join(sorted(KINDS[kind]))} फ़ाइलें ही चलेंगी")
+    try:
+        size = int(data.get("size") or 0)
+    except (TypeError, ValueError):
+        raise ApiError(422, "size must be a number")
+    if size <= 0 or size > MAX_SIZE:
+        raise ApiError(413, "file too large")
+    from .. import saas
+    saas.check_storage(db.conn(), user["workspace_id"], size)
+    d = _lup_dir(user["workspace_id"])
+    d.mkdir(parents=True, exist_ok=True)
+    import hashlib
+    upload_id = hashlib.sha256(f"{user['id']}|{kind}|{name}|{size}|{scope}".encode()).hexdigest()[:32]
+    meta_p, part = d / f"{upload_id}.json", d / f"{upload_id}.part"
+    if not (meta_p.exists() and part.exists()):
+        meta_p.write_text(json.dumps({"user": user["id"], "kind": kind, "name": name, "ext": ext, "size": size, "scope": scope,
+                                      "channel": data.get("channel") or None, "tags": str(data.get("tags") or "")[:200]}))
+        part.write_bytes(b"")
+    return ok({"upload_id": upload_id, "received": part.stat().st_size, "chunk": _LUP_CHUNK})
+
+
+@require("editor")
+async def lup_chunk(request: Request, user: dict):
+    """PUT raw bytes, headers X-Offset and (optional) X-SHA256 — in order."""
+    import hashlib
+    info, part = _lup_get(user, request.path_params["upload_id"])
+    have = part.stat().st_size if part.exists() else 0
+    try:
+        offset = int(request.headers.get("x-offset", "-1"))
+    except ValueError:
+        offset = -1
+    if offset != have:
+        raise ApiError(409, "offset mismatch", received=have)
+    want = (request.headers.get("x-sha256") or "").strip().lower()
+    h, written = hashlib.sha256(), 0
+    with part.open("ab") as f:
+        async for piece in request.stream():
+            if have + written + len(piece) > info["size"]:
+                f.truncate(have)
+                raise ApiError(413, "more bytes than announced", received=have)
+            f.write(piece)
+            h.update(piece)
+            written += len(piece)
+    if want and h.hexdigest() != want:
+        with part.open("r+b") as f:
+            f.truncate(have)
+        raise ApiError(422, "chunk corrupted in transit", code="hash", received=have)
+    return ok({"received": have + written, "size": info["size"]})
+
+
+@require("editor")
+async def lup_status(request: Request, user: dict):
+    info, part = _lup_get(user, request.path_params["upload_id"])
+    return ok({"received": part.stat().st_size if part.exists() else 0, "size": info["size"]})
+
+
+@require("editor")
+async def lup_finish(request: Request, user: dict):
+    info, part = _lup_get(user, request.path_params["upload_id"])
+    got = part.stat().st_size if part.exists() else 0
+    if got != info["size"]:
+        raise ApiError(409, "file अधूरी है", received=got)
+    item_id = db.new_id()
+    kind, name = info["kind"], info["name"]
+    rel = str(Path(f"ws_{user['workspace_id']}") / "library" / kind / f"{item_id[:8]}_{name}")
+    path = storage.ensure_parent(rel)
+    part.replace(path)
+    (part.parent / f"{request.path_params['upload_id']}.json").unlink(missing_ok=True)
+    item = await _finalize_upload(user, kind, name, info["ext"], path, rel, item_id, got, info.get("tags") or "",
+                                  info["scope"], info.get("channel"))
     return ok(_view(item), 201)
 
 
@@ -1278,6 +1394,10 @@ routes = [
     Route("/library/search", search_free),
     Route("/library/import", import_free, methods=["POST"]),
     Route("/library/from-link", import_link, methods=["POST"]),
+    Route("/library/uploads", lup_start, methods=["POST"]),
+    Route("/library/uploads/{upload_id}", lup_status),
+    Route("/library/uploads/{upload_id}/chunk", lup_chunk, methods=["PUT"]),
+    Route("/library/uploads/{upload_id}/finish", lup_finish, methods=["POST"]),
     Route("/library/sfx-ai", sfx_ai_info),
     Route("/library/sfx-ai", sfx_ai, methods=["POST"]),
     Route("/library/trending", trending),

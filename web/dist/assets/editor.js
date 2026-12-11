@@ -2374,8 +2374,21 @@ async function libUpload(kind, file) {
   try {
     let sc = "ws"; try { sc = localStorage.getItem("vividora_lib_scope") || "ws"; } catch {}
     const put = (scope) => fetch(`/api/library?kind=${kind}&filename=${encodeURIComponent(file.name)}&scope=${encodeURIComponent(scope)}`, { method: "PUT", headers: { authorization: "Bearer " + E.ctx.S.token, "content-type": "application/octet-stream" }, body: file });
-    let r = await put(sc); if (r.status === 403 && sc !== "ws") r = await put("ws");      // the remembered folder is gone (team removed) → shared
-    const data = await r.json(); if (!r.ok) throw new Error(data.error || r.statusText);
+    let data;
+    if (file.size > 32 * 1024 * 1024) {
+      // big file: 8 MB pieces (Cloudflare cuts one request above 100 MB), continues where it stopped
+      const { api } = E.ctx; const bar = (pc) => { prog.innerHTML = `<p class="small muted">${file.name} upload — ${pc}%</p><div class="progress"><i style="width:${pc}%"></i></div>`; };
+      let up; try { up = await api("POST", "/library/uploads", { kind, filename: file.name, size: file.size, scope: sc }); } catch (e) { if (sc === "ws") throw e; up = await api("POST", "/library/uploads", { kind, filename: file.name, size: file.size, scope: "ws" }); }
+      let off = up.received, tries = 0;
+      while (off < file.size) {
+        try { const res = await api("PUT", `/library/uploads/${up.upload_id}/chunk`, null, { data: file.slice(off, Math.min(file.size, off + up.chunk)), offset: off }); off = res.received; tries = 0; bar(Math.round(off / file.size * 100)); }
+        catch (e) { if (e.received != null) { off = e.received; continue; } if (++tries > 3) throw new Error("network — upload रुका; फिर से डालें, वहीं से आगे चलेगा"); await new Promise((res) => setTimeout(res, 1000 * 2 ** (tries - 1))); }
+      }
+      data = await api("POST", `/library/uploads/${up.upload_id}/finish`, {});
+    } else {
+      let r = await put(sc); if (r.status === 403 && sc !== "ws") r = await put("ws");      // the remembered folder is gone (team removed) → shared
+      data = await r.json(); if (!r.ok) throw new Error(data.error || r.statusText);
+    }
     E.lib = E.lib || []; E.lib.unshift(data); toast(`${file.name} जुड़ा`); prog.innerHTML = ""; if (kind === "font") { injectFonts(); renderPanel(); } return data;
   } catch (err) { toast(err.message); }
   prog.innerHTML = "";
