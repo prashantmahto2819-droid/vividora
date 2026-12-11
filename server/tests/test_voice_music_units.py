@@ -219,7 +219,7 @@ def test_voice_characters():
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-af", ch or "anull", "-ar", "48000", "-ac", "1", str(out)], check=True)
         d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)],
                                  capture_output=True, text=True).stdout)
-        assert 1.9 < d < 2.7, (c, d)
+        assert 1.9 < d < 3.0, (c, d)          # big spaces ring on a little past the end
         vd = subprocess.run(["ffmpeg", "-v", "info", "-i", str(out), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
         mean = float(vd.split("mean_volume:")[1].split("dB")[0])
         assert mean > -45, (c, mean)

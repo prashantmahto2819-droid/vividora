@@ -54,8 +54,46 @@ TRANSITIONS = {
     "x_circlecrop": "Circle crop", "x_radial": "Radial", "x_pixelize": "Pixelize", "x_hblur": "Blur",
     "x_zoomin": "Zoom in", "x_squeezeh": "Squeeze", "x_diagtl": "Diagonal", "x_hlslice": "Slices", "x_coverleft": "Cover ←", "x_revealright": "Reveal →",
     "x_fadegrays": "Fade grays", "x_hlwind": "Wind",
+    # more ffmpeg built-ins
+    "x_vertopen": "Doors खुलें ↔", "x_horzopen": "Doors खुलें ↕", "x_vertclose": "Doors बंद ↔", "x_horzclose": "Doors बंद ↕",
+    "x_wipetl": "Wipe ↖", "x_wipetr": "Wipe ↗", "x_wipebl": "Wipe ↙", "x_wipebr": "Wipe ↘",
+    "x_smoothup": "Smooth ↑", "x_smoothdown": "Smooth ↓", "x_rectcrop": "Box", "x_distance": "Dream (distance)",
+    "x_vuslice": "Slices ↑", "x_vdslice": "Slices ↓", "x_hrslice": "Slices →", "x_fadefast": "Quick fade", "x_fadeslow": "Slow fade",
+    "x_revealleft": "Reveal ←", "x_revealup": "Reveal ↑", "x_revealdown": "Reveal ↓", "x_coverright": "Cover →", "x_coverup": "Cover ↑",
+    "x_coverdown": "Cover ↓", "x_squeezev": "Squeeze ↕", "x_diagtr": "Diagonal ↗", "x_diagbl": "Diagonal ↙", "x_diagbr": "Diagonal ↘",
+    "x_hrwind": "Wind →", "x_vuwind": "Wind ↑", "x_vdwind": "Wind ↓",
+    # our own (ffmpeg xfade custom expressions — see XFADE_CUSTOM)
+    "x_blinds": "Blinds (पट्टियाँ)", "x_lumawipe": "Luma wipe (रोशनी पहले)", "x_ripple": "Ripple (पानी की लहर)",
+    "x_rgbsplit": "RGB split wipe", "x_swirl": "Swirl (भँवर)", "x_heart": "Heart wipe ❤",
+    # cut-style (on the cut, no overlap)
+    "burn": "Film burn flash", "rgbflash": "RGB flash",
 }
 XFADE_SECONDS = 0.4
+# xfade custom expressions. P runs 1 → 0 through the transition (1 = all first shot A, 0 = all next shot B);
+# X/Y/W/H are the current plane's (chroma planes are half size in yuv420p); PLANE 0 = luma.
+_S = "if(eq(PLANE\\,0)\\,{f}0({x}\\,{y})\\,if(eq(PLANE\\,1)\\,{f}1({x}\\,{y})\\,{f}2({x}\\,{y})))"   # sample this plane of A/B at (x, y)
+XFADE_CUSTOM = {
+    "blinds": "if(lt(mod(X\\,W/10)/(W/10)\\,1-P)\\,B\\,A)",
+    "lumawipe": "if(gt(if(eq(PLANE\\,0)\\,a0(X\\,Y)\\,a0(X*2\\,Y*2))/255\\,P)\\,B\\,A)",
+    "rgbsplit": "if(lt(X/W\\,(1-P)*1.3-PLANE*0.15)\\,B\\,A)",
+    "heart": ("if(lte(pow(pow((X/W-0.5)*2.6/max(0.001\\,1-P)\\,2)+pow((0.5-Y/H)*2.6/max(0.001\\,1-P)+0.25\\,2)-1\\,3)"
+              "-pow((X/W-0.5)*2.6/max(0.001\\,1-P)\\,2)*pow((0.5-Y/H)*2.6/max(0.001\\,1-P)+0.25\\,3)\\,0)\\,B\\,A)"),
+    "ripple": ("if(lt(hypot(X/W-0.5\\,Y/H-0.5)\\,(1-P)*0.75)\\,B\\,"
+               + _S.format(f="a", x="X+W*0.012*(1-P)*sin(hypot(X/W-0.5\\,Y/H-0.5)*60-(1-P)*25)", y="Y") + ")"),
+    "swirl": ("(" + _S.format(f="a", x="W/2+(X-W/2)*cos(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))-(Y-H/2)*sin(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))",
+                               y="H/2+(X-W/2)*sin(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))+(Y-H/2)*cos(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))")
+              + ")*P+(" + _S.format(f="b", x="W/2+(X-W/2)*cos(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))-(Y-H/2)*sin(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))",
+                                      y="H/2+(X-W/2)*sin(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))+(Y-H/2)*cos(4*P*(1-P)*(1-hypot(X/W-0.5\\,Y/H-0.5)))")
+              + ")*(1-P)"),
+}
+
+
+def xfade_args(kind: str) -> str:
+    """'x_<name>' → the xfade options that draw it."""
+    name = kind[2:]
+    if name in XFADE_CUSTOM:
+        return f"transition=custom:expr='{XFADE_CUSTOM[name]}'"
+    return f"transition={name}"
 
 
 def is_xfade(kind: str | None) -> bool:
@@ -85,6 +123,17 @@ def transition_filters(cuts: list[tuple[float, str]], duration: float) -> tuple[
     if whip_t:
         en = "+".join(f"between(t\\,{t - 0.09:.3f}\\,{t + 0.09:.3f})" for t in whip_t[:150])
         parts.append(f"gblur=sigma=16:enable='{en}'")
+    burn_t = [t for t, k in cuts if k == "burn"]
+    if burn_t:
+        # a warm over-exposed flash burning through the cut (±0.25 s)
+        terms = "+".join(f"max(0\\,1-abs(t-{t:.3f})/0.25)" for t in burn_t[:120])
+        en = "+".join(f"between(t\\,{t - 0.25:.3f}\\,{t + 0.25:.3f})" for t in burn_t[:120])
+        parts.append(f"eq=brightness='0.55*min(1\\,{terms})':saturation=1.3:eval=frame,colorbalance=rs=0.35:gs=0.12:bs=-0.3:rm=0.25:bm=-0.2:enable='{en}'")
+    rf_t = [t for t, k in cuts if k == "rgbflash"]
+    if rf_t:
+        en = "+".join(f"between(t\\,{t - 0.12:.3f}\\,{t + 0.12:.3f})" for t in rf_t[:150])
+        terms = "+".join(f"max(0\\,1-abs(t-{t:.3f})/0.12)" for t in rf_t[:120])
+        parts.append(f"rgbashift=rh=22:gv=-12:bh=-22:enable='{en}',eq=brightness='0.3*min(1\\,{terms})':eval=frame")
     gl_t = [t for t, k in cuts if k == "glitch"]
     if gl_t:
         en = "+".join(f"between(t\\,{t - 0.06:.3f}\\,{t + 0.1:.3f})" for t in gl_t[:150])
@@ -305,7 +354,8 @@ VOICE_PARAMS = {
     "width":    {"label": "stereo फैलाव (1 = सीधा)", "min": 1, "max": 2, "step": 0.05, "default": 1, "group": "fx"},
     # a whole character in one pick (on top of everything above) — see VOICE_CHARACTERS
     "character": {"label": "आवाज़ का किरदार", "choices": ["none", "chipmunk", "deep", "robot", "telephone", "radio", "megaphone",
-                                                       "underwater", "alien", "cave", "whisper"], "default": "none", "group": "fx"},
+                                                       "underwater", "alien", "cave", "whisper", "lofi", "vinyl", "distorted",
+                                                       "room", "hall", "cathedral", "stadium"], "default": "none", "group": "fx"},
 }
 # one-pick voice characters: plain ffmpeg audio filters, mono in → mono out, same length
 VOICE_CHARACTERS = {
@@ -321,6 +371,16 @@ VOICE_CHARACTERS = {
     "underwater": "lowpass=f=520:p=2,chorus=in_gain=0.6:out_gain=0.9:delays=40|62:decays=0.4|0.3:speeds=0.35|0.5:depths=3|2.5,volume=1.6",
     "alien": "asetrate=48000*1.1892,aresample=48000,atempo=0.84090,tremolo=f=28:d=0.55,chorus=in_gain=0.6:out_gain=0.8:delays=25|37:decays=0.4|0.3:speeds=0.8|1.1:depths=2|2",
     "cave": "aecho=in_gain=1:out_gain=0.85:delays=90|190|330|520:decays=0.45|0.35|0.25|0.15,lowpass=f=6500",
+    # small old speaker / record player / driven hard
+    "lofi": "highpass=f=250:p=2,lowpass=f=3800:p=2,acrusher=level_in=1:level_out=1.2:bits=8:mode=log:aa=1,volume=1.4",
+    "vinyl": "highpass=f=80:p=2,lowpass=f=7000:p=2,bass=g=2:f=180:w=0.8,acompressor=threshold=-20dB:ratio=3:makeup=2,"
+             "aecho=in_gain=1:out_gain=0.9:delays=18:decays=0.08",
+    "distorted": "volume=8,alimiter=limit=0.5:level=disabled,asoftclip=type=hard:threshold=0.4,highpass=f=120,lowpass=f=6000,volume=1.2",
+    # spaces: early reflections that grow from a room to a stadium
+    "room": "aecho=in_gain=1:out_gain=0.9:delays=11|17|23|31:decays=0.35|0.28|0.2|0.14",
+    "hall": "aecho=in_gain=1:out_gain=0.85:delays=29|47|71|103|149|211:decays=0.42|0.36|0.3|0.24|0.18|0.12",
+    "cathedral": "aecho=in_gain=1:out_gain=0.8:delays=61|113|179|263|367|503|691:decays=0.5|0.45|0.4|0.34|0.28|0.21|0.15,lowpass=f=7000",
+    "stadium": "aecho=in_gain=1:out_gain=0.8:delays=120|240|380|560|780:decays=0.45|0.38|0.3|0.22|0.14,highpass=f=150,lowpass=f=6500",
     "whisper": "highpass=f=900:p=2,afftfilt=real='hypot(re,im)*cos((random(0)*2-1)*2*3.14)':imag='hypot(re,im)*sin((random(1)*2-1)*2*3.14)':win_size=1024:overlap=0.75,"
                "treble=g=5:f=6000:w=0.6,volume=4",
 }

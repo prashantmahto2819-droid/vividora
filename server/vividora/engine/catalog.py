@@ -227,6 +227,63 @@ EFFECTS += [
     _fx("border_white", "White border", "texture", "pad=iw+iw*0.06:ih+iw*0.06:iw*0.03:iw*0.03:white,scale={W}:{H}", [], ["frame"]),
     _fx("border_black", "Black border", "texture", "pad=iw+iw*0.06:ih+iw*0.06:iw*0.03:iw*0.03:black,scale={W}:{H}", [], ["frame"]),
     _fx("rounded_frame", "Vignette frame", "texture", "vignette=angle=PI/2.2", [], ["soft frame"]),
+    # ---- film light: halation / corona / bloom that breathes
+    _fx("halation", "Halation (film की लाल चमक)", "light",
+        "split[hla][hlb];[hlb]lutyuv=y='if(gt(val\\,{thr})\\,val\\,0)':u=128:v=128,format=gbrp,"
+        "colorchannelmixer=rr=1:rg=0:rb=0:gr=0.32:gg=0.32:gb=0:br=0.05:bg=0.05:bb=0.05,gblur=sigma={radius}[hlc];"
+        "[hla]format=gbrp[hld];[hld][hlc]blend=all_mode=screen:all_opacity={amount},format=yuv420p",
+        [_AMT(0.6), P(name="thr", label="कितनी रोशनी से", min=120, max=240, default=190, step=5), P(name="radius", label="फैलाव", min=4, max=40, default=14, step=1)],
+        ["film", "glow", "cinematic"], "brightness(1.04) sepia(0.08)"),
+    _fx("corona", "Corona (नीली-सफ़ेद चमक)", "light",
+        "split[cra][crb];[crb]lutyuv=y='if(gt(val\\,{thr})\\,val\\,0)':u=128:v=128,format=gbrp,"
+        "colorchannelmixer=rr=0.55:rg=0:rb=0:gr=0:gg=0.75:gb=0:br=0:bg=0:bb=1,gblur=sigma={radius}:steps=3[crc];"
+        "[cra]format=gbrp[crd];[crd][crc]blend=all_mode=screen:all_opacity={amount},format=yuv420p",
+        [_AMT(0.7), P(name="thr", label="कितनी रोशनी से", min=120, max=240, default=200, step=5), P(name="radius", label="फैलाव", min=10, max=80, default=36, step=2)],
+        ["glow", "sci-fi", "cool"], "brightness(1.05) saturate(0.95)"),
+    _fx("bloom_pulse", "Bloom pulse (साँस लेती चमक)", "light",
+        "split[bpa][bpb];[bpb]lutyuv=y='if(gt(val\\,170)\\,val\\,0)',gblur=sigma=24[bpc];"
+        "[bpa][bpc]blend=all_expr='min(255\\,A+B*{amount}*(0.5+0.5*sin(2*PI*T/{period})))'",
+        [_AMT(0.7), P(name="period", label="हर (s)", min=0.5, max=6, default=2, step=0.1)], ["glow", "dreamy", "loop"], "brightness(1.05)"),
+    # ---- beat / hit
+    _fx("beat_pulse", "Beat pulse (BPM पर रोशनी)", "motion",
+        "eq=brightness='{amount:n0.3}*exp(-mod(t\\,60/{bpm})*7)':eval=frame",
+        [_AMT(0.6), P(name="bpm", label="BPM", min=60, max=180, default=120, step=1)], ["beat", "music", "flash"]),
+    _fx("impact", "Impact (एक ज़ोरदार झटका)", "motion",
+        "scale=w='trunc({W}*(1+{amount:n0.18}*exp(-t*7))/2)*2':h=-2:eval=frame,"
+        "crop={W}:{H}:x='(iw-{W})/2+{amount:n16}*sin(t*55)*exp(-t*6)':y='(ih-{H})/2+{amount:n12}*cos(t*47)*exp(-t*6)',"
+        "eq=brightness='{amount:n0.4}*exp(-t*12)':eval=frame",
+        [_AMT(0.7)], ["hit", "beat", "punch", "drop"]),
+    _fx("prism_shake", "Prism shake (रंग अलग-अलग काँपें)", "glitch",
+        "format=gbrp,extractplanes=r+g+b[psr][psg][psb];"
+        "[psr]crop=iw-48:ih-48:x='24+{amount:n1}*sin(t*41)':y='24+{amount:n1}*cos(t*33)'[pcr];"
+        "[psg]crop=iw-48:ih-48:x='24+{amount:n1}*sin(t*37+2)':y='24+{amount:n1}*cos(t*29+1)'[pcg];"
+        "[psb]crop=iw-48:ih-48:x='24+{amount:n1}*sin(t*45+4)':y='24+{amount:n1}*cos(t*39+3)'[pcb];"
+        "[pcg][pcb][pcr]mergeplanes=0x001020:gbrp,scale=iw+48:ih+48,format=yuv420p",
+        [P(name="amount", label="काँपना (px)", min=2, max=24, default=8, step=1)], ["glitch", "shake", "chromatic"]),
+    _fx("rgb_flash", "RGB flash (रंग फटकर जुड़ें)", "glitch",
+        "format=gbrp,extractplanes=r+g+b[rfr][rfg][rfb];"
+        "[rfr]crop=iw-80:ih-80:x='40+{amount:n1}*max(0\\,1-mod(t\\,{period})*5)':y=40[rcr];"
+        "[rfg]crop=iw-80:ih-80:x=40:y='40-{amount:n0.6}*max(0\\,1-mod(t\\,{period})*5)'[rcg];"
+        "[rfb]crop=iw-80:ih-80:x='40-{amount:n1}*max(0\\,1-mod(t\\,{period})*5)':y=40[rcb];"
+        "[rcg][rcb][rcr]mergeplanes=0x001020:gbrp,scale=iw+80:ih+80,format=yuv420p,"
+        "eq=brightness='0.25*max(0\\,1-mod(t\\,{period})*6)':eval=frame",
+        [P(name="amount", label="फटना (px)", min=4, max=40, default=18, step=1), P(name="period", label="हर (s)", min=0.3, max=4, default=0.8, step=0.05)],
+        ["glitch", "beat", "flash"]),
+    # ---- water / heat
+    _fx("heat_haze", "Heat haze / पानी जैसा लहराना", "motion",
+        "split[hza][hzb];[hzb]scale=max(16\\,trunc(iw/8)):max(16\\,trunc(ih/8)),format=gray,"
+        "geq=lum='128+{amount}*sin(2*PI*(Y/H*{waves}-T*{speed}))',split[hzx][hzy0];[hzy0]lut=c0=128[hzy];"
+        "[hzx][hza]scale2ref[hzxm][hza2];[hzy][hza2]scale2ref[hzym][hza3];[hza3][hzxm][hzym]displace=edge=smear",
+        [P(name="amount", label="लहर (px)", min=1, max=20, default=6, step=1), P(name="waves", label="लहरें", min=1, max=20, default=6, step=1),
+         P(name="speed", label="रफ़्तार", min=0.1, max=4, default=1, step=0.1)], ["heat", "water", "dream", "ripple"]),
+    # ---- keys for overlay clips (fire / smoke / sparks shot on black)
+    {"id": "luma_key", "label": "Luma key (अँधेरा हटाएँ)", "cat": "background", "tags": ["key", "fire", "smoke", "overlay"], "preview": "none",
+     "params": [P(name="threshold", label="कितना अँधेरा", min=0, max=0.6, default=0.12, step=0.01), P(name="softness", label="नरमी", min=0, max=0.5, default=0.1, step=0.01)],
+     "ffmpeg": "format=yuva420p,lumakey=threshold={threshold}:tolerance={threshold}:softness={softness}", "needs_background": True},
+    {"id": "remove_black", "label": "Remove black (चमक रहे, काला जाए)", "cat": "background", "tags": ["key", "fire", "sparks", "light leak", "overlay"], "preview": "none",
+     "params": [P(name="amount", label="कितना साफ़", min=0.5, max=3, default=1.4, step=0.1)],
+     "ffmpeg": "split[rka][rkb];[rkb]format=gray,lutyuv=y='min(255\\,val*{amount})'[rkm];[rka]format=yuva420p[rkc];[rkc][rkm]alphamerge",
+     "needs_background": True},
 ]
 
 CATEGORIES = {"glitch": "Glitch", "blur": "Blur & focus", "light": "Light & lens", "film": "Film & vintage",

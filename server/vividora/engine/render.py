@@ -546,7 +546,7 @@ def render(*, video: Path, audio: Path | None, meta: dict, edl: dict, transcript
             sg = segs[i]
             if fx.is_xfade(sg["tr"]):
                 d = acc - sg["out_start"]  # overlap length
-                chains.append(f"{cur_v}{vlabels[i]}xfade=transition={sg['tr'][2:]}:duration={d:.3f}:offset={sg['out_start']:.3f},settb=AVTB[xv{i}]")
+                chains.append(f"{cur_v}{vlabels[i]}xfade={fx.xfade_args(sg['tr'])}:duration={d:.3f}:offset={sg['out_start']:.3f},settb=AVTB[xv{i}]")
                 cur_v = f"[xv{i}]"
                 if body:
                     chains.append(f"{cur_m}{mlabels[i]}xfade=transition=fade:duration={d:.3f}:offset={sg['out_start']:.3f},settb=AVTB[xm{i}]")
