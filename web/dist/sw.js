@@ -4,7 +4,7 @@
 // by the phone's browser or by the CDN in front of the server can never be shown after an update.
 const VERSION = 88;
 const SHELL = "vividora-shell-v" + VERSION;
-const FILES = ["/", "/assets/app.css", "/assets/app.js", "/assets/learn.js", "/assets/editor.css", "/assets/theme.css", "/assets/fonts/Mukta-Regular.woff", "/assets/fonts/Mukta-Medium.woff", "/assets/fonts/Mukta-SemiBold.woff", "/assets/fonts/Mukta-Bold.woff", "/assets/fonts/TiroDevanagariHindi-Regular.woff", "/assets/editor.js", "/assets/pro.js", "/assets/mix.js", "/assets/lut.js", "/assets/record.js", "/assets/thumbs.js", "/assets/voice.js", "/assets/chars.js", "/assets/scenes.js", "/assets/tools.js", "/assets/models3d.js", "/assets/chars3d.js", "/assets/chars3d-ui.js", "/assets/scenes3d.js", "/assets/three.module.min.js", "/assets/textfx.js", "/assets/cutout.js", "/icon.svg"];
+const FILES = ["/", "/assets/app.css", "/assets/app.js", "/assets/learn.js", "/assets/editor.css", "/assets/theme.css", "/assets/fonts/Mukta-Regular.woff", "/assets/fonts/Mukta-Medium.woff", "/assets/fonts/Mukta-SemiBold.woff", "/assets/fonts/Mukta-Bold.woff", "/assets/fonts/TiroDevanagariHindi-Regular.woff", "/assets/editor.js", "/assets/pro.js", "/assets/mix.js", "/assets/lut.js", "/assets/record.js", "/assets/thumbs.js", "/assets/voice.js", "/assets/chars.js", "/assets/scenes.js", "/assets/tools.js", "/assets/models3d.js", "/assets/chars3d.js", "/assets/chars3d-ui.js", "/assets/scenes3d.js", "/assets/three.module.min.js", "/assets/textfx.js", "/assets/cutout.js", "/assets/fonts.js", "/icon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
