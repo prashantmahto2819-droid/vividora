@@ -37,7 +37,12 @@ FONTS_DIR = Path(__file__).resolve().parent.parent.parent / "fonts"
 
 
 def fonts_with(extra: list[Path] | None, work: Path) -> Path:
-    """Bundled fonts + the creator's uploaded fonts in one folder (libass reads a single fontsdir)."""
+    """Bundled fonts + Kalakar fonts built on demand + the creator's uploaded fonts in one folder (libass reads a single fontsdir)."""
+    try:
+        from ..config import settings
+        extra = [*(extra or []), *sorted((Path(settings.media_root) / "fonts_kalakar").glob("*.ttf"))]
+    except Exception:  # noqa: BLE001 — no settings (unit tests) → bundled fonts only
+        extra = list(extra or [])
     if not extra:
         return FONTS_DIR
     d = work / "fonts"

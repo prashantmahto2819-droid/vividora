@@ -3,6 +3,9 @@
 GET /fonts/catalog          → every bundled family (Hindi + English, OFL/Apache) + the workspace's uploaded fonts
 GET /fonts/f/{file}         → the font file itself (public: CSS @font-face can't send a login header; all are free fonts)
 GET /fonts/translit?text=   → "namaste dosto" → ["नमस्ते दोस्तों", …] (Google Input Tools, offline fallback)
+GET /fonts/kalakar/styles   → the calligraphy styles (पूँछ, शिरोरेखा, मात्रा, बिंदी …) and their invisible marker characters
+POST /fonts/kalakar         → {family | library_id} → builds that font's Kalakar (calligraphy) version in the background
+GET /fonts/kalakar/{job}    → build progress
 """
 from __future__ import annotations
 
@@ -38,9 +41,33 @@ def catalog() -> list[dict]:
     return [c for c in cat if all((FONTS_DIR / f).exists() for f in c.get("files", {}).values())]
 
 
+def gen_dir() -> Path:
+    from ..config import settings
+    return Path(settings.media_root) / "fonts_kalakar"
+
+
+def gen_catalog() -> list[dict]:
+    """Kalakar versions built on demand (any font the creator asked for)."""
+    try:
+        cat = json.loads((gen_dir() / "catalog.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [c for c in cat if all((gen_dir() / f).exists() for f in c.get("files", {}).values())]
+
+
+def font_path(name: str) -> Path | None:
+    if not _FILE_RE.match(name or ""):
+        return None
+    for d in (FONTS_DIR, gen_dir()):
+        if (d / name).is_file():
+            return d / name
+    return None
+
+
 def families() -> list[str]:
-    """Hindi families first, then English — the editor's font list."""
-    return [c["family"] for c in catalog()] or ["Noto Sans Devanagari", "Poppins", "Baloo 2", "Mukta", "Hind", "Lora"]
+    """Hindi families first (Kalakar ones on top), then English — the editor's font list."""
+    base = [c["family"] for c in catalog()] or ["Noto Sans Devanagari", "Poppins", "Baloo 2", "Mukta", "Hind", "Lora"]
+    return [c["family"] for c in gen_catalog()] + base
 
 
 @require("viewer")
@@ -53,14 +80,15 @@ async def font_catalog(request: Request, user: dict):
         meta = json.loads(r["meta"] or "{}") if isinstance(r["meta"], str) else (r["meta"] or {})
         own.append({"family": meta.get("family") or r["name"], "script": "own", "cat": "own", "url": f"/api/library/{r['id']}/file", "id": r["id"]})
     # ?v= changes whenever a font file is rebuilt, so the long browser cache never keeps an old version
-    fonts = [{**c, "urls": {k: f"/api/fonts/f/{v}?v={int((FONTS_DIR / v).stat().st_mtime)}" for k, v in c["files"].items()}} for c in catalog()]
+    fonts = [{**c, "urls": {k: f"/api/fonts/f/{v}?v={int(font_path(v).stat().st_mtime)}" for k, v in c["files"].items()}}
+             for c in [*gen_catalog(), *catalog()] if all(font_path(v) for v in c["files"].values())]
     return ok({"fonts": fonts, "own": own, "cats": CATS})
 
 
 async def font_file(request: Request):
     name = request.path_params["name"]
-    p = FONTS_DIR / name
-    if not _FILE_RE.match(name) or not p.is_file():
+    p = font_path(name)
+    if p is None:
         raise ApiError(404, "font नहीं मिला")
     return FileResponse(p, media_type="font/ttf" if name.endswith(".ttf") else "font/otf",
                         headers={"cache-control": "public, max-age=2592000, immutable", "access-control-allow-origin": "*"})
@@ -200,9 +228,90 @@ async def font_write(request: Request, user: dict):
     return ok({"items": items})
 
 
+# ---------- Kalakar: any Devanagari font → its calligraphy version ----------
+_kjobs: dict[str, dict] = {}
+_klock = threading.Lock()
+
+
+@require("viewer")
+async def kalakar_styles(request: Request, user: dict):
+    from ..engine import kalakar
+    return ok({"styles": kalakar.markers(), "groups": kalakar.GROUPS})
+
+
+def _kslug(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "", s)[:60] or "Font"
+
+
+def _kbuild(job: dict, sources: list[tuple[str, Path]], family: str, base: str):
+    from ..engine import kalakar
+    d = gen_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    files = {}
+    try:
+        for kind, src in sources:
+            out = d / f"{_kslug(family)}-{'Bold' if kind == 'bold' else 'Regular'}.ttf"
+            job["message"] = f"{'Bold' if kind == 'bold' else 'Regular'}: शुरू…"
+            kalakar.build(src, family, out, progress=lambda m: job.update(message=m))
+            files[kind] = out.name
+        with _klock:
+            cat = [c for c in gen_catalog() if c["family"] != family]
+            cat.insert(0, {"family": family, "script": "hi", "cat": "kalakar", "files": files, "license": "OFL-1.1", "kalakar": True,
+                           "generated": True, "base": base, "latin": True})
+            (d / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False, indent=1))
+        job.update(status="done", message="तैयार ✓", family=family)
+    except Exception as e:  # noqa: BLE001 — shown to the creator
+        job.update(status="error", error=str(e)[:300])
+
+
+@require("editor")
+async def kalakar_make(request: Request, user: dict):
+    """POST {family} (a bundled Devanagari font) or {library_id} (an uploaded .ttf) → background build, returns {job}."""
+    data = json.loads(await request.body() or b"{}")
+    sources: list[tuple[str, Path]] = []
+    if data.get("library_id"):
+        item = db.get("library", str(data["library_id"]))
+        if not item or item["workspace_id"] != user["workspace_id"] or item["kind"] != "font":
+            raise ApiError(404, "font नहीं मिला")
+        from .. import storage
+        p = storage.abs_path(item["path"])
+        if p.suffix.lower() != ".ttf":
+            raise ApiError(422, "कलाकार version सिर्फ़ .ttf (TrueType) font से बनता है")
+        base = (item.get("meta") or {}).get("family") or item["name"].rsplit(".", 1)[0]
+        sources = [("regular", p)]
+    else:
+        fam = str(data.get("family") or "")
+        c = next((x for x in catalog() if x["family"] == fam), None)
+        if not c or c.get("kalakar"):
+            raise ApiError(404, "यह font नहीं मिला (या पहले से कलाकार है)")
+        if c.get("script") != "hi" or c.get("cat") == "kalakar":
+            raise ApiError(422, "कलाकार version सिर्फ़ हिंदी (देवनागरी) fonts का बनता है")
+        base = fam
+        sources = [(k, FONTS_DIR / v) for k, v in c["files"].items()]
+    family = f"{base} Kalakar"[:60]
+    if any(c["family"] == family for c in gen_catalog()) and not data.get("rebuild"):
+        return ok({"status": "done", "family": family})
+    jid = db.new_id()
+    job = {"id": jid, "status": "running", "message": "शुरू…", "family": family, "user": user["id"]}
+    _kjobs[jid] = job
+    threading.Thread(target=_kbuild, args=(job, sources, family, base), daemon=True).start()
+    return ok({"job": jid, "status": "running", "family": family}, 202)
+
+
+@require("viewer")
+async def kalakar_job(request: Request, user: dict):
+    job = _kjobs.get(request.path_params["job"])
+    if not job:
+        raise ApiError(404, "job नहीं मिला")
+    return ok({k: v for k, v in job.items() if k != "user"})
+
+
 routes = [
     Route("/fonts/catalog", font_catalog),
     Route("/fonts/f/{name}", font_file),
     Route("/fonts/translit", font_translit),
     Route("/fonts/write", font_write, methods=["POST"]),
+    Route("/fonts/kalakar/styles", kalakar_styles),
+    Route("/fonts/kalakar", kalakar_make, methods=["POST"]),
+    Route("/fonts/kalakar/{job}", kalakar_job),
 ]

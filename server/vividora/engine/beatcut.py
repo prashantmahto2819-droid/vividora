@@ -767,7 +767,8 @@ def render(*, pl: dict, clips: dict[str, dict], music_path: Path, out_dir: Path,
             ass.append(f"Dialogue: 0,{_t(a)},{_t(b)},{st},,0,0,0,,{{{anim}}}{_esc(line).replace('|', chr(92) + 'N')}")
         f = work / "beat.ass"
         f.write_text("\n".join(ass) + "\n", encoding="utf-8")
-        fonts = fonts_dir or Path(__file__).resolve().parent.parent.parent / "fonts"
+        from .render import fonts_with  # bundled + on-demand Kalakar fonts
+        fonts = fonts_dir or fonts_with(None, work)
         tail += f"ass=filename='{ffmpeg.escape_filter_path(f)}':fontsdir='{ffmpeg.escape_filter_path(fonts)}':shaping=complex,"
     # beat_only: song is used only for beat detection — output has no song audio
     if beat_only and not keep_clip_audio:

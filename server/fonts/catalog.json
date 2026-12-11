@@ -11,15 +11,7 @@
   "kalakar": true,
   "hindi": "मयूर",
   "base": "Tillana",
-  "latin": true,
-  "marks": {
-   "t1": "\\u1CD0",
-   "t2": "\\u1CD1",
-   "t3": "\\u1CD2",
-   "t4": "\\u1CD4",
-   "i1": "\\u1CD5",
-   "plain": "\\u1CD6"
-  }
+  "latin": true
  },
  {
   "family": "Vividora Rekha",
@@ -76,15 +68,7 @@
   "kalakar": true,
   "hindi": "शाही",
   "base": "RozhaOne",
-  "latin": true,
-  "marks": {
-   "t1": "\\u1CD0",
-   "t2": "\\u1CD1",
-   "t3": "\\u1CD2",
-   "t4": "\\u1CD4",
-   "i1": "\\u1CD5",
-   "plain": "\\u1CD6"
-  }
+  "latin": true
  },
  {
   "family": "Vividora Toofan",
@@ -97,15 +81,7 @@
   "kalakar": true,
   "hindi": "तूफ़ान",
   "base": "YatraOne",
-  "latin": true,
-  "marks": {
-   "t1": "\\u1CD0",
-   "t2": "\\u1CD1",
-   "t3": "\\u1CD2",
-   "t4": "\\u1CD4",
-   "i1": "\\u1CD5",
-   "plain": "\\u1CD6"
-  }
+  "latin": true
  },
  {
   "family": "Akshar",

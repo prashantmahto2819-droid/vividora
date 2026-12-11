@@ -174,7 +174,8 @@ def render(*, clips: list[dict], music: Path, out_dir: Path, name: str, preset: 
             ass.append(f"Dialogue: 0,{_t(s_i)},{_t(e_i)},M,,0,0,0,,{{{pos}\\fad(120,160)\\fscx92\\fscy92\\t(0,250,\\fscx100\\fscy100)}}{txt}")
         f = work / "montage.ass"
         f.write_text("\n".join(ass) + "\n", encoding="utf-8")
-        fonts = Path(__file__).resolve().parent.parent.parent / "fonts"
+        from .render import fonts_with  # bundled + on-demand Kalakar fonts
+        fonts = fonts_with(None, work)
         tail += f"ass=filename='{ffmpeg.escape_filter_path(f)}':fontsdir='{ffmpeg.escape_filter_path(fonts)}':shaping=complex,"
     mi = len(segs)
     inputs += ["-ss", f"{segs[0][0]:.3f}", "-t", f"{total + 0.5:.3f}", "-i", str(music)]
