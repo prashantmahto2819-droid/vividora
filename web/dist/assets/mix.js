@@ -39,7 +39,7 @@ function collect() {
     const sp = clamp(+s.speed || 1, 0.5, 2); const len = s.dur || Math.min((it.meta?.duration || 0.6) / sp, 600);
     out.set("sfx:" + s._id, { key: "sfx:" + s._id, url: it.url, start: +s.at || 0, end: (+s.at || 0) + len, trim: +s.trim || 0, vol: s.volume ?? 0.8, fadeIn: +s.fade_in || 0, fadeOut: +s.fade_out || 0, loop: false, rate: sp, kf: s.vol_kf, lane: `audio:${s.track || 0}`, duck: 0 }); }
   for (const b of fx.broll || []) { if (!(+b.volume > 0)) continue; const it = H.libItem(b.id); if (!it?.url || it.kind === "image") continue;
-    out.set("broll:" + b._id, { key: "broll:" + b._id, url: it.url, start: +b.start, end: +b.end, trim: +b.trim_in || 0, vol: +b.volume, fadeIn: 0, fadeOut: 0, loop: false, rate: +b.speed > 0 ? +b.speed : 1, lane: `broll:${b.track || 0}`, duck: 0, overlay: true }); }
+    out.set("broll:" + b._id, { key: "broll:" + b._id, url: it.proxy_url || it.url, start: +b.start, end: +b.end, trim: +b.trim_in || 0, vol: +b.volume, fadeIn: 0, fadeOut: 0, loop: false, rate: +b.speed > 0 ? +b.speed : 1, lane: `broll:${b.track || 0}`, duck: 0, overlay: true }); }
   // voice isolation: the voice part and the music part replace the video's own sound — both run on the SOURCE clock like the video
   const st = stemsOn(); if (st) { const vvol = clamp(+(H.voiceVolume?.() ?? 1), 0, 2.5);
     out.set("stem:voice", { key: "stem:voice", url: st.v.url, start: 0, end: 1e9, trim: 0, vol: clamp(+(fx.stems.voice ?? 1), 0, 2) * vvol, fadeIn: 0, fadeOut: 0, loop: false, rate: 1, lane: "audio", duck: 0, clock: "src" });

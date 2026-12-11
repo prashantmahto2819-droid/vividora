@@ -101,6 +101,8 @@ def _probe_meta(path: Path, kind: str) -> dict:
     for s in data.get("streams", []):
         if s.get("codec_type") == "video" and s.get("width"):
             meta.update(width=int(s["width"]), height=int(s["height"]))
+            if s.get("codec_name"):
+                meta["codec"] = s["codec_name"]
     return meta
 
 
@@ -111,7 +113,10 @@ def _url(item: dict) -> str:
 def _view(item: dict) -> dict:
     from .. import cutout
     alpha = f"/api/library/{item['id']}/alpha?t={media_token(item['id'])}"
-    return {**{k: v for k, v in item.items() if k != "path"}, "url": _url(item), "meta": cutout.view_meta(item, alpha)}
+    out = {**{k: v for k, v in item.items() if k != "path"}, "url": _url(item), "meta": cutout.view_meta(item, alpha)}
+    if (item.get("meta") or {}).get("proxy"):
+        out["proxy_url"] = f"/api/library/{item['id']}/proxy?t={media_token(item['id'])}"   # light copy for the editor's preview
+    return out
 
 
 @require("viewer")
@@ -147,6 +152,9 @@ async def list_items(request: Request, user: dict):
         safe_text = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         args += [f"%{safe_text}%", f"%{safe_text}%", f'%"ai_seen": "%{safe_text}%']
     rows = db.rows(db.conn().execute(q + " ORDER BY created_at DESC LIMIT 1500", args))
+    from ..engine import proxies
+    for r in rows[:300]:
+        proxies.schedule(r)          # older heavy videos get their preview copy too (once, one at a time)
     return ok([_view(r) for r in rows])
 
 
@@ -852,6 +860,8 @@ async def upload(request: Request, user: dict):
         db.insert(c, "library", item)
         service.log(c, user["workspace_id"], "library.add", user_id=user["id"],
                     detail={"kind": kind, "name": name})
+    from ..engine import proxies
+    proxies.schedule(item)          # a 4K / HEVC video gets a light preview copy in the background
     return ok(_view(item), 201)
 
 
@@ -953,6 +963,8 @@ async def delete(request: Request, user: dict):
         c.execute("DELETE FROM library WHERE id = ?", (item["id"],))
     try:
         storage.abs_path(item["path"]).unlink(missing_ok=True)
+        if (item.get("meta") or {}).get("proxy"):
+            storage.abs_path(item["meta"]["proxy"]).unlink(missing_ok=True)
         from .. import cutout
         cutout.delete_lib_alpha(item)
     except (ValueError, OSError):
@@ -971,6 +983,20 @@ async def file(request: Request):
     if not path.exists():
         raise ApiError(404, "file missing on disk")
     return FileResponse(path, media_type=item["mime"] or "application/octet-stream")
+
+
+async def proxy_file(request: Request):
+    """The light preview copy of a heavy Library video (engine/proxies.py) — token in ?t= like /file."""
+    item = db.get("library", request.path_params["item_id"])
+    tok = request.query_params.get("t")
+    data = read_token(tok, kind="media") if tok else None
+    if not item or not data or data.get("sub") != item["id"]:
+        raise ApiError(401, "media link expired")
+    rel = (item.get("meta") or {}).get("proxy")
+    path = storage.abs_path(rel) if rel else None
+    if not path or not path.exists():
+        raise ApiError(404, "preview copy नहीं है")
+    return FileResponse(path, media_type="video/mp4")
 
 
 async def alpha_file(request: Request):
@@ -1056,6 +1082,7 @@ routes = [
     Route("/library/{item_id}", rename, methods=["PATCH"]),
     Route("/library/{item_id}", delete, methods=["DELETE"]),
     Route("/library/{item_id}/file", file),
+    Route("/library/{item_id}/proxy", proxy_file),
     Route("/library/{item_id}/frame", frame),
     Route("/library/{item_id}/alpha", alpha_file),
     Route("/worker/library/{item_id}/alpha", worker_alpha),

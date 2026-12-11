@@ -871,7 +871,7 @@ function renderOverlay() {
       const item = libItem(b.id); const fit = b.fit || "cover"; const crop = fit === "cover" || fit === "pip"; const img = ["image", "sticker", "frame", "logo"].includes(item?.kind);
       const media = !item ? "" : img ? `<img src="${item.url}" draggable="false" style="width:100%;height:100%;display:block;object-fit:${crop ? "cover" : "fill"}">`
         : cutOn(b, item) ? `<div class="ov-cutslot" data-cut="${b._id}" data-fit="${fit === "free" ? "free" : "cover"}"></div>`
-        : `<video src="${item.url}" muted playsinline preload="auto" style="width:100%;height:100%;display:block;object-fit:${crop ? "cover" : "fill"}${b.focus_x != null && fit === "cover" ? `;object-position:${coverPos(b.focus_x, item)}% 50%` : ""}"></video>`;
+        : `<video src="${item.proxy_url || item.url}" muted playsinline preload="auto" style="width:100%;height:100%;display:block;object-fit:${crop ? "cover" : "fill"}${b.focus_x != null && fit === "cover" ? `;object-position:${coverPos(b.focus_x, item)}% 50%` : ""}"></video>`;
       mh += `<div class="ov-broll ${E.sel?.type === "broll" && E.sel.id === b._id ? "sel" : ""}" data-bid="${b._id}" style="position:absolute;overflow:hidden;border-radius:${fit === "pip" ? 6 : 0}px">${media}${crop ? `<span class="ov-tag">${esc(item?.name || "B-roll")}${b.cutout ? (cutOn(b, item) ? " · ✂ सिर्फ़ इंसान" : " · ✂ cutout बाकी") : ""}</span>` : ""}</div>`;
     }
     const frm = E.rs.effects.frame || {}; const frmi = frm.id && libItem(frm.id);
