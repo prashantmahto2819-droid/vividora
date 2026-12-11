@@ -18,6 +18,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -200,6 +201,90 @@ def t_doc_series(a):
     return _batch(j, None)
 
 
+# ---------------------------------------------------------------- editing a project's timeline (api/edit_api.py)
+class Image(dict):
+    """A tool result that is a picture (the agent sees it)."""
+
+
+def t_projects(a):
+    q = urllib.parse.quote(str(a.get("q") or ""))
+    return _req("GET", f"/v1/projects?q={q}&limit={int(a.get('limit') or 30)}")
+
+
+def t_timeline(a):
+    return _req("GET", f"/v1/projects/{a['project_id']}")
+
+
+def t_edit(a):
+    ops = a["ops"]
+    if isinstance(ops, str):
+        ops = json.loads(ops)
+    return _req("POST", f"/v1/projects/{a['project_id']}/edit", {"ops": ops, "dry_run": bool(a.get("dry_run"))}, timeout=120)
+
+
+def t_frame(a):
+    blob = _req("POST", f"/v1/projects/{a['project_id']}/frame", {"out_t": float(a.get("out_t") or 0), **({"preset": a["preset"]} if a.get("preset") else {})},
+                timeout=180)
+    if not isinstance(blob, bytes):
+        raise ToolError("frame नहीं मिला")
+    if a.get("save_to"):
+        p = Path(a["save_to"]).expanduser()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(blob)
+    import base64
+    return Image(data=base64.b64encode(blob).decode(), mimeType="image/jpeg")
+
+
+def t_render(a):
+    body = {k: a[k] for k in ("presets", "export") if a.get(k)}
+    if a.get("preset"):
+        body["presets"] = [a["preset"]]
+    if a.get("draft"):
+        body["export"] = {**(body.get("export") or {}), "quality": "draft"}
+    r = _req("POST", f"/v1/projects/{a['project_id']}/render", body, timeout=120)
+    jobs = [j["id"] for j in r.get("jobs") or [] if j.get("id")]
+    if a.get("wait", True) is False or not jobs:
+        return r
+    t0, done = time.time(), []
+    for jid in jobs:
+        while True:
+            j = _req("GET", f"/v1/jobs/{jid}")
+            if j.get("status") in ("done", "failed", "cancelled") or time.time() - t0 > 1800:
+                break
+            time.sleep(5)
+        if a.get("save_to") and j.get("status") == "done" and j.get("files"):
+            vid = next((f for f in j["files"] if f.get("kind") == "render"), j["files"][0])
+            blob = _req("GET", vid["download"].replace("/api", "", 1), timeout=900)
+            p = Path(a["save_to"]).expanduser()
+            if p.suffix == "" or len(jobs) > 1:
+                p = p / f"{jid}.mp4" if p.suffix == "" else p.with_name(f"{p.stem}-{jid[:6]}{p.suffix}")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(blob)
+            j["saved_to"] = str(p)
+        done.append(j)
+    return {"jobs": done}
+
+
+def t_library(a):
+    q = urllib.parse.quote(str(a.get("q") or ""))
+    return _req("GET", f"/v1/library?kind={urllib.parse.quote(str(a.get('kind') or ''))}&q={q}&limit={int(a.get('limit') or 50)}")
+
+
+def t_upload(a):
+    p = Path(a["path"]).expanduser()
+    if not p.is_file():
+        raise ToolError(f"file नहीं मिली: {p}")
+    kind = a.get("kind") or "broll"
+    return _req("PUT", f"/v1/library?kind={urllib.parse.quote(kind)}&filename={urllib.parse.quote(p.name)}", raw=p.read_bytes(),
+                ctype=mimetypes.guess_type(p.name)[0] or "application/octet-stream", timeout=900)
+
+
+_OPS_HELP = ("ops: list of objects, run in order, all or nothing. Times: titles/clips/sounds = OUTPUT seconds (after cuts), cuts = SOURCE seconds. "
+             "{op:add_title,text,start,end?,pos?,size?,color?,anim_in?,anim_out?,track?} · {op:add_clip,library_id,start,end?,fit?(cover|contain|pip|free),x?,y?,scale?,anim?,anim_out?,anim_loop?,track?} · "
+             "{op:add_sound,library_id,at,volume?} · {op:set_music,library_id|null,volume?} · {op:update,id,fields:{…}} · {op:move,id,start|at} · "
+             "{op:trim,id,start?,end?} · {op:split,id,at} · {op:delete,id} · {op:cut,start,end,transition?,transition_dur?} · "
+             "{op:set_cut,id,enabled?,start?,end?,transition?,transition_dur?} · {op:remove_cut,id} · {op:set,key:look|transition|magnetic|caption_style|burn_captions,value}")
+
 _WAIT = {"wait": {"type": "boolean", "description": "true (default): काम पूरा होने तक रुकें; false: सिर्फ़ job_id लौटाएँ"},
          "save_to": {"type": "string", "description": "नतीजा इस local path पर सेव करें (वैकल्पिक)"}}
 
@@ -210,6 +295,23 @@ def _obj(props: dict, required: list[str] | None = None) -> dict:
 
 TOOLS = {
     "vividora_whoami": (t_whoami, "API key जाँचें — user, role, workspace", _obj({})),
+    "vividora_list_projects": (t_projects, "आपके video projects (newest first)", _obj({"q": {"type": "string"}, "limit": {"type": "integer"}})),
+    "vividora_get_timeline": (t_timeline, "एक project का timeline पढ़ें: cuts (source s), titles/clips/sounds/music (output s), look, transcript lines. "
+                              "Edit करने से पहले यही पढ़ें।", _obj({"project_id": {"type": "string"}}, ["project_id"])),
+    "vividora_edit": (t_edit, "Timeline बदलें — " + _OPS_HELP + ". dry_run=true = सिर्फ़ जाँच, सेव नहीं। जिस project को editor में कोई खोले बैठा हो उसे पहले बंद करवाएँ।",
+                      _obj({"project_id": {"type": "string"}, "ops": {"type": "array", "items": {"type": "object"}}, "dry_run": {"type": "boolean"}},
+                           ["project_id", "ops"])),
+    "vividora_look_at_frame": (t_frame, "किसी output second पर तैयार frame की तस्वीर (captions, text, clips, look सहित) — edit के बाद जाँचने के लिए",
+                               _obj({"project_id": {"type": "string"}, "out_t": {"type": "number"}, "preset": {"type": "string", "description": "जैसे yt-long, yt-short, ig-reel"},
+                                     "save_to": {"type": "string"}}, ["project_id", "out_t"])),
+    "vividora_render": (t_render, "Video export करें (draft=true: जल्दी 720p). wait=true पर पूरा होने तक रुकता है; save_to = local folder/file",
+                        _obj({"project_id": {"type": "string"}, "preset": {"type": "string"}, "draft": {"type": "boolean"}, "export": {"type": "object"},
+                              **_WAIT}, ["project_id"])),
+    "vividora_list_library": (t_library, "Library की files (clips, photos, stickers, music, sound effects) — add_clip / add_sound के library_id के लिए",
+                              _obj({"kind": {"type": "string", "description": "broll, image, sticker, logo, music, sfx, voice, font, lut"}, "q": {"type": "string"},
+                                    "limit": {"type": "integer"}})),
+    "vividora_upload_file": (t_upload, "अपनी computer की file Library में डालें (फिर add_clip / add_sound से timeline पर)",
+                             _obj({"path": {"type": "string"}, "kind": {"type": "string", "description": "broll (video), image, sticker, music, sfx …"}}, ["path"])),
     "vividora_list_voices": (t_voices, "text-to-speech के लिए उपलब्ध voices", _obj({})),
     "vividora_text_to_speech": (t_tts, "Text → narration (WAV) Vividora Voice से। Hindi/English आदि।", _obj({
         "text": {"type": "string"}, "voice": {"type": "string", "description": "id from vividora_list_voices"},
@@ -268,7 +370,10 @@ def handle(msg: dict) -> dict | None:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}}
             try:
                 out = TOOLS[name][0](params.get("arguments") or {})
-                res = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False, indent=1)}]}
+                if isinstance(out, Image):
+                    res = {"content": [{"type": "image", "data": out["data"], "mimeType": out["mimeType"]}]}
+                else:
+                    res = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False, indent=1)}]}
             except ToolError as e:
                 res = {"content": [{"type": "text", "text": str(e)}], "isError": True}
             except KeyError as e:

@@ -182,3 +182,20 @@ transcribe job is cancelled; cuts and effects are untouched).
 `GET /api/teams` → `{teams, scopes, can_manage, users}` · `POST /api/teams {name, leader_id?, members}` (admin) ·
 `PATCH /api/teams/{id}` (admin; the leader may change members) · `DELETE /api/teams/{id}` (admin; its items become shared).
 Items referenced by a project keep working for everyone who opens that project — folders decide what is *listed*.
+
+
+## Editing over /api/v1 (api/edit_api.py, engine/timeline_ops.py)
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/v1/projects?q=&limit=` | your projects |
+| GET | `/api/v1/projects/{id}` | the timeline (cuts in source seconds; titles / clips / sounds / music in output seconds; transcript lines) |
+| POST | `/api/v1/projects/{id}/edit` | `{"ops": [...], "dry_run": false}` — all or nothing; returns `results` (new ids) and the new timeline |
+| POST | `/api/v1/projects/{id}/frame` | `{"out_t": 2.5, "preset": "yt-short"}` → JPEG of the finished frame |
+| POST | `/api/v1/projects/{id}/render` | same body as the editor's render; poll `/api/v1/jobs/{job_id}` → `files[].download` (`/api/v1/assets/{id}`) |
+| GET / PUT | `/api/v1/library` | list (`?kind=&q=`) / upload raw bytes (`?kind=&filename=`) |
+
+Ops: `add_title{text,start,end?,…}` · `add_clip{library_id,start,end?,fit?,x?,y?,scale?,anim?,anim_out?,anim_loop?,track?}` ·
+`add_sound{library_id,at,volume?}` · `set_music{library_id|null,volume?}` · `update{id,fields}` · `move{id,start|at}` · `trim{id,start?,end?}` ·
+`split{id,at}` · `delete{id}` · `cut{start,end,transition?,transition_dur?}` · `set_cut{id,…}` · `remove_cut{id}` · `set{key,value}`.
+Every saved edit adds a version-history entry ("API: …").

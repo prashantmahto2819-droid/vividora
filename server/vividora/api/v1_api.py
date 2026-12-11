@@ -69,6 +69,16 @@ async def job(request: Request, user: dict):
                           if st.get("items") is not None or st.get("url") else {})})
     j = db.get("jobs", jid)
     pr = db.get("projects", j["project_id"]) if j else None
+    if j and pr and pr["workspace_id"] == ws and j["kind"] in ("render", "stems"):
+        # a project job started over the API: its finished files are the project's assets
+        paths = {f.get("path") for f in ((j.get("result") or {}).get("files") or [])}
+        assets = [a for a in db.rows(db.conn().execute("SELECT id, kind, label, path, mime, size FROM assets WHERE project_id = ? AND archived = 0",
+                                                       (pr["id"],))) if a["path"] in paths] if j["status"] == "done" else []
+        return ok({"job_id": jid, "kind": j["kind"], "status": j["status"], "progress": j.get("progress"), "message": j.get("message"),
+                   "error": (j.get("error") or "").splitlines()[-1][:300] if j.get("error") else None,
+                   "warnings": (j.get("result") or {}).get("warnings"),
+                   "files": [{"id": a["id"], "kind": a["kind"], "label": a.get("label"), "mime": a.get("mime"), "size": a.get("size"),
+                              "download": f"/api/v1/assets/{a['id']}"} for a in assets]})
     if not j or not pr or pr["workspace_id"] != ws or j["kind"] not in ("char3d", "storyboard3d", "image_to_3d"):
         raise ApiError(404, "job नहीं मिला (server restart के बाद memory वाले jobs नहीं बचते — /v1/files या Library देखें)")
     res = j.get("result") or {}

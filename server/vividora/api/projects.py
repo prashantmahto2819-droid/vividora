@@ -601,6 +601,17 @@ async def preview_frame(request: Request, user: dict):
     p = own_project(request, user)
     data = await body(request)
     t = max(0.0, float(data.get("t") or request.query_params.get("t") or 0))
+    if data.get("out_t") is not None:
+        # API / agents speak output time (after cuts): map it back onto the recording
+        from ..engine.autocut import keep_segments
+        o = max(0.0, float(data["out_t"]))
+        acc = 0.0
+        for a_, b_ in keep_segments({"duration": p["meta"].get("duration") or 0, "cuts": [], **(p.get("edl") or {})}):
+            if o <= acc + (b_ - a_):
+                t = a_ + (o - acc)
+                break
+            acc += b_ - a_
+            t = b_
     opts = {**service.DEFAULT_RENDER, **p.get("settings", {}).get("render", {}), **(data.get("render") or {})}
     raw = service.asset_of(p["id"], "raw")
     if not raw:
