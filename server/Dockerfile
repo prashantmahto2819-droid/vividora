@@ -46,3 +46,10 @@ RUN if [ "$WITH_OPENCLIP" = "1" ]; then \
       && pip install --no-cache-dir open_clip_torch sentencepiece \
       && python -c "import open_clip; print('open_clip ok')"; \
     fi
+# Optional: Demucs voice isolation on this server (आवाज़ और music अलग). WITH_STEMS=1 in .env; shares PyTorch. See docs/stems.md
+ARG WITH_STEMS=0
+RUN if [ "$WITH_STEMS" = "1" ]; then \
+      pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
+      && pip install --no-cache-dir demucs soundfile \
+      && python -c "import demucs; print('demucs ok')"; \
+    fi

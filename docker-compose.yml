@@ -8,6 +8,7 @@ services:
       args:
         WITH_WHISPERX: ${WITH_WHISPERX:-0}      # 1 = also install WhisperX (exact word times, +2 GB) — docs/whisperx.md
         WITH_OPENCLIP: ${WITH_OPENCLIP:-0}      # 1 = also install OpenCLIP (match clips by looking, on this server) — docs/openclip.md
+        WITH_STEMS: ${WITH_STEMS:-0}            # 1 = also install Demucs (आवाज़ और music अलग, on this server, +2 GB) — docs/stems.md
     image: vividora/server
     restart: always
     env_file: .env

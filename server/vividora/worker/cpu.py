@@ -234,7 +234,7 @@ def _montage_quality(preset: dict, quality: str | None, size: str | None = None)
     return preset, env
 
 
-HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe"}
+HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems"}
 
 
 def _x264_preset(p: dict) -> str | None:
@@ -329,6 +329,21 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
                     font_paths.append(str(client.download_library(fid, tmp / "fonts" / f"{fid}.ttf")))
                 except Exception as ex:  # noqa: BLE001 — a missing font falls back to the bundled ones
                     log.warning("font %s नहीं मिला: %s", fid, ex)
+            st_cfg = (p.get("effects") or {}).get("stems") or {}
+            if st_cfg.get("on"):
+                # voice isolation: the voice part (with the voice polish) and the music part at their own levels → one track
+                sv = _fetch(client, assets, "stem_voice", tmp, required=False)
+                sm = _fetch(client, assets, "stem_music", tmp, required=False)
+                if sv and sm:
+                    from ..engine import effects as fxm, stems as stm
+                    vcfg = dict((p.get("effects") or {}).get("voice") or {"preset": "studio"})
+                    vfil = fxm.voice_chain({**vcfg, "volume": 1, "fade_in": 0, "fade_out": 0}, float(project["meta"].get("duration") or 0))
+                    clean = stm.premix(sv, sm, tmp / "stems_mix.wav", voice_vol=float(st_cfg.get("voice", 1) if st_cfg.get("voice") is not None else 1),
+                                       music_vol=float(st_cfg.get("music", 1) if st_cfg.get("music") is not None else 1), voice_filters=vfil)
+                    # the polish is in the mix already; the render keeps only level, fades, loudness and width
+                    effects["voice"] = {"preset": "off", **{k: vcfg[k] for k in ("volume", "fade_in", "fade_out", "loudness", "width") if k in vcfg}}
+                else:
+                    dub_warn.append("आवाज़/music अलग वाली files नहीं मिलीं — original आवाज़ से render हुआ (Audio tab में «अलग करें» दोबारा चलाएँ)")
             if effects.get("voice_track_path") and effects.get("voice_track_sig"):
                 from ..engine import dub
                 edl0 = {"duration": float(project["meta"].get("duration") or 0), "cuts": [], **(project.get("edl") or {})}
@@ -357,7 +372,7 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
                     segrender.prune()
                 except Exception:  # noqa: BLE001
                     pass
-                src_sig = "|".join(f"{a['id']}:{a.get('size')}" for a in assets if a["kind"] in ("raw", "audio_clean"))
+                src_sig = "|".join(f"{a['id']}:{a.get('size')}" for a in assets if a["kind"] in ("raw", "audio_clean", "stem_voice", "stem_music"))
                 try:
                     out = segrender.render_segmented(project_id=project["id"], source_sig=src_sig, **rkw)
                     seg = out.get("segmented") or {}
@@ -458,6 +473,28 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             up = client.upload(job["id"], out, "compress", "compress")
             return {**r, "source_size": src.stat().st_size, "plan": {k: v for k, v in plan.items() if k != "warnings"},
                     "files": [{"kind": "compress", "path": up["path"], "mime": "video/mp4"}]}
+
+        if kind == "stems":
+            # voice isolation: the recording → a voice part and a music / background part (engine/stems.py)
+            from ..engine import stems as stm
+            pl = job["payload"] or {}
+            prog = _progress(client, job["id"])
+            prog(0.01, "file ला रहे हैं")
+            if pl.get("library_id"):
+                src = client.download_library(pl["library_id"], tmp / "src" / pl["library_id"])
+                clean = None
+            else:
+                src = _fetch(client, assets, "raw", tmp)
+                clean = _fetch(client, assets, "audio_clean", tmp, required=False)
+            r = stm.separate(src, tmp / "stems", method=pl.get("method"), clean=clean, on_progress=prog)
+            prog(0.99, "upload")
+            files = []
+            for part in ("voice", "music"):
+                out = tmp / "stems" / f"{part}.m4a"
+                ffmpeg.run(["-i", str(r[part]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], label="stems encode")
+                up = client.upload(job["id"], out, f"stem_{part}", part)
+                files.append({"kind": f"stem_{part}", "path": up["path"], "mime": "audio/mp4"})
+            return {"files": files, "method": r["method"], "duration": r["duration"], "cost": r["cost"], "note": r.get("note") or ""}
 
         if kind == "dub":
             from ..engine import tts
@@ -792,7 +829,7 @@ def main() -> None:
     base = os.getenv("API_URL", "http://127.0.0.1:8000")
     token = os.getenv("WORKER_TOKEN", "dev-worker-token")
     name = os.getenv("WORKER_NAME", f"cpu@{socket.gethostname()}")
-    kinds = ["prepare", "autocut", "render", "shorts_plan", "publish", "montage", "montage_plan", "compress", "explainer", "char3d", "storyboard3d", "yt_shorts"]
+    kinds = ["prepare", "autocut", "render", "shorts_plan", "publish", "montage", "montage_plan", "compress", "explainer", "char3d", "storyboard3d", "yt_shorts", "stems"]
     try:
         if not os.getenv("VIVIDORA_MATTE_MOCK"):
             import onnxruntime  # noqa: F401

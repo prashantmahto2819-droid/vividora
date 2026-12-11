@@ -234,18 +234,38 @@ async def audio_preview(request: Request, user: dict):
         src = a
     if not src:
         raise ApiError(400, "आवाज़ नहीं मिली")
+    stem_parts = None
+    st_cfg = eff.get("stems") or {}
+    if not raw and st_cfg.get("on") and src.get("kind") != "dub":
+        sv, sm = service.asset_of(p["id"], "stem_voice"), service.asset_of(p["id"], "stem_music")
+        if sv and sm:
+            vv = max(0.0, min(2.0, float(st_cfg["voice"] if st_cfg.get("voice") is not None else 1)))
+            mv = max(0.0, min(2.0, float(st_cfg["music"] if st_cfg.get("music") is not None else 1)))
+            stem_parts = (sv, sm, vv, mv)
 
     def work() -> bytes:
         with tempfile.TemporaryDirectory(prefix="vap_") as td:
             out = Path(td) / "p.mp3"
             args = ["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.2f}", "-t", f"{dur:.2f}", "-i", str(storage.abs_path(src["path"]))]
             vchain = "" if raw else fxm.voice_chain(voice, dur)
-            fc = f"[0:a]aformat=sample_rates=48000:channel_layouts=mono{',' + vchain if vchain else ''}[voice]"
+            nxt = 1
+            if stem_parts:
+                # voice isolation on: the voice part with its polish + the music part, each at its own level
+                sv, sm, vv, mv = stem_parts
+                args[args.index("-i") + 1] = str(storage.abs_path(sv["path"]))
+                args += ["-ss", f"{t:.2f}", "-t", f"{dur:.2f}", "-i", str(storage.abs_path(sm["path"]))]
+                nxt = 2
+                vchain = fxm.voice_chain({**voice, "volume": 1, "fade_in": 0, "fade_out": 0}, dur)
+                fc = (f"[0:a]aformat=sample_rates=48000:channel_layouts=mono{',' + vchain if vchain else ''},volume={vv:.3f}[vp];"
+                      f"[1:a]aformat=sample_rates=48000:channel_layouts=mono,volume={mv:.3f}[mp];"
+                      f"[vp][mp]amix=inputs=2:normalize=0:duration=first,volume={float(voice.get('volume') or 1):.3f}[voice]")
+            else:
+                fc = f"[0:a]aformat=sample_rates=48000:channel_layouts=mono{',' + vchain if vchain else ''}[voice]"
             cur = "[voice]"
             music = {} if raw else (eff.get("music") or {})
             if music.get("path"):
                 args += ["-stream_loop", "-1", "-i", music["path"]]
-                chain, cur = fxm.music_chain(cur, 1, volume=float(music.get("volume", 0.18)), duck=bool(music.get("duck", True)),
+                chain, cur = fxm.music_chain(cur, nxt, volume=float(music.get("volume", 0.18)), duck=bool(music.get("duck", True)),
                                              duration=dur, fade=min(1.0, float(music.get("fade", 1.5))),
                                              duck_amount=float(music.get("duck_amount", 0.6)))
                 fc += ";" + chain

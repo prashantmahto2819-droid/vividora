@@ -67,6 +67,14 @@
 | यह server — OpenCLIP | server WITH_OPENCLIP=1 से बना हो | Clips को तस्वीर देखकर मिलाना = चालू | मुफ़्त |
 | सिर्फ़ शब्द / नाम | — | — | मुफ़्त |
 
+### आवाज़ और music अलग करना (voice isolation, karaoke)
+
+| कहाँ | क्या चाहिए | कौन सा switch / कहाँ चुनें | दाम |
+|---|---|---|---|
+| यह server — Demucs | server WITH_STEMS=1 से बना हो | आवाज़ और music अलग कहाँ हों = Demucs इसी server पर | मुफ़्त |
+| fal.ai — Demucs | fal.ai key | आवाज़ और music अलग कहाँ हों = fal.ai | ~$0.04 / मिनट |
+| यह server — Basic | — | आवाज़ और music अलग कहाँ हों = Basic | मुफ़्त |
+
 ### Podcast: बोलने वाले पर कैमरा, render, captions, effects
 
 | कहाँ | क्या चाहिए | कौन सा switch / कहाँ चुनें | दाम |
@@ -232,6 +240,13 @@
 - **बंद:** supporting clips: आपका लिखा समय → Gemini → बोले गए शब्द → नाम का क्रम
 - **चालू:** शब्दों के बाद एक कदम और: इसी server पर clip को देखकर सबसे मिलती line पर लगाना (बाहर कुछ नहीं जाता)। तभी चलता है जब server WITH_OPENCLIP=1 से बना हो (docs/openclip.md)
 
+**आवाज़ और music अलग कहाँ हों** — switch · `STEMS_ENGINE`
+
+- **Auto:** Demucs इसी server पर install हो तो वही; नहीं तो fal.ai की key हो तो fal.ai; नहीं तो Basic
+- **Demucs (इसी server):** सबसे साफ़ अलगाव, कोई खर्च नहीं; 1 मिनट की recording में लगभग 1 मिनट (16 core CPU)। image WITH_STEMS=1 से बनना चाहिए (docs/stems.md)
+- **Demucs (fal.ai):** उतना ही साफ़, कुछ सेकंड में; ~$0.0007 / सेकंड (1 मिनट ≈ $0.04), 💰 खर्च में दर्ज
+- **Basic:** मुफ़्त और तेज़: आवाज़ = DeepFilterNet से साफ़ की गई आवाज़, music = original में से वह आवाज़ घटाकर। music में आवाज़ की हल्की छाया रह सकती है
+
 **RunPod Whisper endpoint ID** — key · `RUNPOD_WHISPER_ENDPOINT`
 
 - **भरा हो:** “Transcript कहाँ बने” में RunPod चुनने पर यही endpoint इस्तेमाल होता है (RunPod → Serverless → Faster Whisper, Min workers = 0)
@@ -247,6 +262,7 @@
 | `TTS_LOCAL=1` | यह server खुद AI आवाज़ (Kokoro / Parler) बना सकता है — CPU पर धीमा | खाली हो तो local आवाज़ें GPU worker का इंतज़ार करती हैं; cloud आवाज़ें (fal / RunPod / ElevenLabs) फिर भी चलती हैं |
 | `WITH_WHISPERX=1` | image में WhisperX install होता है (+2 GB) — तभी “शब्दों का सटीक समय” काम करता है | docs/whisperx.md; गड़बड़ी पर यह line हटाकर दोबारा build |
 | `WITH_OPENCLIP=1` | image में OpenCLIP install होता है (+2 GB, model +1.5 GB) — तभी “Clips को तस्वीर देखकर मिलाना” काम करता है | docs/openclip.md |
+| `WITH_STEMS=1` | image में Demucs install होता है (+2 GB, model ~80 MB पहली बार) — तभी «आवाज़ और music अलग» इसी server पर साफ़ होता है | docs/stems.md |
 | `(GitHub) Apps workflow` | Windows .exe और Android .apk बनाता है — फिर API & Keys → “App की फ़ाइलें” में upload करें | docs/apps.md |
 | `PRICE_…` | खर्च के अंदाज़े की दरें (जैसे PRICE_FAL_WHISPER_MIN=0.004) | असली bill से मिलाकर ठीक करें; नाम 💰 खर्च tab में लिखे हैं |
 
@@ -261,4 +277,5 @@
 7. Sound tab → “AI से नया music” 20 सेकंड का बनाएँ।
 8. Silero चालू करें → शोर वाली recording upload करें → Cuts tab देखें; पसंद न आए तो वापस।
 9. RunPod key (ज़रूरत हो तब) → “(RunPod)” आवाज़ से एक हिन्दी line सुनें।
-10. WhisperX / OpenCLIP सबसे आख़िर में, एक-एक करके (docs/whisperx.md, docs/openclip.md)।
+10. Audio tab → «आवाज़ और music अलग करें» (Basic से शुरू करें) → «सिर्फ़ आवाज़» और «सिर्फ़ music» सुनकर देखें।
+11. WhisperX / OpenCLIP / Demucs सबसे आख़िर में, एक-एक करके (docs/whisperx.md, docs/openclip.md, docs/stems.md)।

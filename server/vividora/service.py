@@ -564,6 +564,40 @@ def after_job(c, job: dict, result: dict) -> None:
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 
+    elif kind == "stems":
+        # voice isolation finished: a project gets two files next to its recording; a library sound gets two new items
+        pl = job.get("payload") or {}
+        info = {"method": result.get("method"), "duration": result.get("duration"), "cost": result.get("cost"), "note": result.get("note") or "", "at": db.now()}
+        if pl.get("library_id"):
+            from .api.library import _probe_meta
+            src_item = db.get("library", pl["library_id"]) or {}
+            base = (src_item.get("name") or "audio").rsplit(".", 1)[0][:90]
+            made = {}
+            for f in result.get("files") or []:
+                part = "voice" if f["kind"] == "stem_voice" else "music"
+                lib_kind = "sfx" if part == "voice" else "music"
+                src = storage.abs_path(f["path"])
+                item_id = db.new_id()
+                rel = str(Path(f"ws_{project['workspace_id']}") / "library" / lib_kind / f"{item_id[:8]}_{part}.m4a")
+                dst = storage.ensure_parent(rel)
+                shutil.move(str(src), str(dst))
+                db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": lib_kind,
+                                         "name": f"{base} — {'सिर्फ़ आवाज़' if part == 'voice' else 'सिर्फ़ music'}"[:120], "path": rel,
+                                         "size": dst.stat().st_size, "mime": "audio/mp4",
+                                         "meta": {**_probe_meta(dst, lib_kind), "stems": {**info, "part": part, "from": pl["library_id"]}},
+                                         "created_by": pl.get("user_id"), "created_at": db.now(), "tags": f"stems,{part}",
+                                         "source": "stems", "license": src_item.get("license") or "own",
+                                         "scope": src_item.get("scope") or "ws"})
+                made[part] = item_id
+            db.update(c, "jobs", job["id"], {"result": {**result, "library_ids": made}})
+            return
+        for f in result.get("files") or []:
+            replace_assets(c, pid, f["kind"], keep_path=f["path"])
+            add_asset(c, pid, f["kind"], f["path"], mime=f.get("mime"), meta=info)
+        meta = {**(project.get("meta") or {}), "stems": info}
+        db.update(c, "projects", pid, {"meta": meta, "updated_at": db.now()})
+        return
+
     elif kind == "char3d":
         # a 3D character clip (VP9 + alpha) becomes a library B-roll — place it on any overlay track in the editor
         files = result.get("files") or []
@@ -737,6 +771,8 @@ def fail_job(c, job: dict, error: str) -> None:
         db.update(c, "projects", pid, {"status_note": f"cutout (B-roll) असफल: {error.splitlines()[-1][:160] if error else 'error'}",
                                        "updated_at": db.now()})
         return
+    if job["kind"] == "stems":
+        return  # a side job: the editor shows the error, the project stays where it was
     if job["kind"] in ("publish", "shorts_plan", "dub"):
         # side jobs never take the project out of its editing state
         if job["kind"] == "publish" and job["payload"].get("publication_id"):
@@ -897,7 +933,7 @@ def render_sigs(project: dict) -> dict:
     render whose asset meta carries the same signature is still valid (editor: "यह render अभी भी सही है")."""
     opts = {**DEFAULT_RENDER, **project.get("settings", {}).get("render", {})}
     srcs = [a["id"] for a in db.rows(db.conn().execute(
-        "SELECT id FROM assets WHERE project_id = ? AND kind IN ('raw','audio_clean','alpha','voice_track') AND archived = 0",
+        "SELECT id FROM assets WHERE project_id = ? AND kind IN ('raw','audio_clean','alpha','voice_track','stem_voice','stem_music') AND archived = 0",
         (project["id"],)))]
     return {p: encode.signature(opts, p, project, srcs) for p in platforms()}
 

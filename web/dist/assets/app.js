@@ -1153,7 +1153,8 @@ function libCard(x) {
     <div class="lbody"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="small muted" title="${esc(x.license || "")}">${esc((x.tags || "").split(",").filter((t) => t && t !== "starter").slice(0, 3).join(" · "))}</span></div>
     ${(x.scope || "ws") !== "ws" ? `<span class="lscope" title="यह किसे दिखता है">${esc(libScopeLabel(x.scope))}</span>` : ""}
     ${S.user.role !== "viewer" && x.source !== "starter" && libScopes().length > 1 && (S.user.role === "admin" || x.created_by === S.user.id) ? `<select class="lmove small" data-move="${x.id}" title="दूसरे folder में रखें">${libScopes().map((sc) => `<option value="${esc(sc.id)}" ${(x.scope || "ws") === sc.id ? "selected" : ""}>${esc(sc.label)}</option>`).join("")}</select>` : ""}
-    ${S.user.role !== "viewer" ? `<button class="ibtn ldel" data-del="${x.id}" title="हटाएँ">✕</button>` : ""}</div>`;
+    ${S.user.role !== "viewer" ? `<button class="ibtn ldel" data-del="${x.id}" title="हटाएँ">✕</button>` : ""}
+    ${S.user.role !== "viewer" && ["music", "sfx", "voice", "broll"].includes(x.kind) && x.source !== "stems" ? `<button class="ibtn lstem" data-stem="${x.id}" title="आवाज़ और music अलग करें — दो नई files बनेंगी">🎚</button>` : ""}</div>`;
 }
 // ---------- video compressor (standalone tool) ----------
 const COMP_TARGETS = [10, 20, 25, 50];
@@ -1322,6 +1323,15 @@ function bindLibCards() {
   document.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => { const x = S.lib.find((y) => y.id === b.dataset.play); if (libAudio) { libAudio.pause(); if (libAudio.dataset.u === x.url) { libAudio = null; b.textContent = "▶"; return; } } libAudio = new Audio(x.url); libAudio.dataset.u = x.url; libAudio.play(); b.textContent = "⏸"; libAudio.onended = () => (b.textContent = "▶"); }));
   document.querySelectorAll("[data-move]").forEach((sel) => (sel.onchange = async () => { try { const r = await api("PATCH", `/library/${sel.dataset.move}`, { scope: sel.value }); const it = S.lib.find((x) => x.id === sel.dataset.move); if (it) it.scope = r.scope; toast(`“${libScopeLabel(r.scope)}” में रख दिया`); render(); } catch (e) { toast(e.message); render(); } }));
   document.querySelectorAll(".lcard video").forEach((v) => { v.onmouseenter = () => v.play().catch(() => {}); v.onmouseleave = () => v.pause(); });
+  document.querySelectorAll("[data-stem]").forEach((b) => (b.onclick = async (e) => { e.stopPropagation(); const id = b.dataset.stem;
+    const it = (S.lib || []).find((x) => x.id === id); if (!confirm(`«${it?.name || "यह file"}» से आवाज़ और music अलग करें?\nदो नई files बनेंगी: «… — सिर्फ़ आवाज़» और «… — सिर्फ़ music»। original वैसी ही रहेगी।`)) return;
+    b.disabled = true; b.textContent = "⏳";
+    try { await api("POST", `/library/${id}/stems`, { method: "auto" }); toast("अलग हो रहा है — बनते ही Library में दो नई files आएँगी");
+      for (let i = 0; i < 400; i++) { await new Promise((r) => setTimeout(r, 3000)); const st = await api("GET", `/library/${id}/stems`); const j = st.job;
+        if (!j || ["queued", "running"].includes(j.status)) { b.title = `${j?.message || "कतार में"} ${j?.progress ? Math.round(j.progress) + "%" : ""}`; continue; }
+        if (j.status === "done") { toast(`✓ अलग हो गया (${j.method === "basic" ? "basic" : "Demucs"}) — Library में «सिर्फ़ आवाज़» और «सिर्फ़ music»${j.note ? " · " + j.note : ""}`); S.lib = await api("GET", `/library?channel=${S.channel}`).catch(() => S.lib); if (parseRoute().kind === "library") render(); break; }
+        throw new Error(j.error || "नहीं हो पाया"); } }
+    catch (er) { toast(er.message); } finally { b.disabled = false; b.textContent = "🎚"; } }));
   document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async (e) => { e.stopPropagation(); if (!confirm("Library से हटाएँ?")) return; await api("DELETE", `/library/${b.dataset.del}`); S.lib = S.lib.filter((x) => x.id !== b.dataset.del); b.closest(".lcard").remove(); }));
 }
 

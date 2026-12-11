@@ -214,6 +214,9 @@ th { color: var(--muted); font-weight: 500; }
 .lcard { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
 .lcard:hover { border-color: #3b4858; } .lcard .ldel { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.55); color: #fff; width: 24px; height: 24px; display: none; }
 .lcard:hover .ldel { display: flex; }
+.lcard .lstem { position: absolute; top: 4px; right: 32px; background: rgba(0,0,0,.55); color: #fff; width: 24px; height: 24px; display: none; }
+.lcard:hover .lstem, .lcard .lstem:disabled { display: flex; }
+@media (hover: none) { .lcard .lstem, .lcard .ldel { display: flex; } }
 .lprev { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: #0d1117; overflow: hidden; }
 .lprev.chk { background: repeating-conic-gradient(#1a2130 0 25%, #222b3b 0 50%) 50% / 18px 18px; }
 .lprev img, .lprev video { max-width: 100%; max-height: 100%; object-fit: contain; } .lprev video { width: 100%; height: 100%; object-fit: cover; }

@@ -86,6 +86,12 @@ CATALOG += [
     {"env": "CLIP_MATCH", "group": "run", "label": "Clips को तस्वीर देखकर मिलाना (OpenCLIP, इसी server पर)", "secret": False,
      "choices": {"off": "बंद", "on": "चालू — बिना बाहर के AI के (worker नहीं, API image में open_clip install होना चाहिए)"},
      "use": "Supporting clips को बात से मिलाने में मदद; Gemini की जगह नहीं लेता, उसके बाद चलता है। देखें docs/openclip.md", "link": ""},
+    {"env": "STEMS_ENGINE", "group": "run", "label": "आवाज़ और music अलग कहाँ हों", "secret": False,
+     "choices": {"auto": "Auto — Demucs इसी server पर हो तो वही, नहीं तो fal.ai, नहीं तो Basic",
+                 "local": "Demucs इसी server पर (सबसे साफ़, मुफ़्त, धीमा — WITH_STEMS=1 से बना image)",
+                 "fal": "Demucs fal.ai पर (~$0.0007 / सेकंड, तेज़)",
+                 "basic": "Basic — बिना AI model (मुफ़्त, music में आवाज़ की हल्की छाया रह सकती है)"},
+     "use": "Editor → Audio tab → «आवाज़ और music अलग करें», और Library में 🎚 बटन। जो तरीका न चल सके उसकी जगह अपने-आप Basic", "link": ""},
     {"env": "RUNPOD_WHISPER_ENDPOINT", "group": "run", "label": "RunPod Whisper endpoint ID", "secret": False,
      "use": "RunPod → Serverless → “Faster Whisper” endpoint की ID (Min workers = 0 रखें)", "link": "https://www.runpod.io/console/serverless"},
 ]
@@ -98,7 +104,8 @@ _SETTINGS = {"PUBLIC_URL": "public_url", "YT_CLIENT_ID": "yt_client_id", "YT_CLI
              "TIKTOK_CLIENT_KEY": "tiktok_client_key", "TIKTOK_CLIENT_SECRET": "tiktok_client_secret"}
 # what a worker process uses itself (AI calls made while a job runs)
 WORKER_ENVS = ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "FAL_KEY", "ELEVENLABS_API_KEY",
-               "TRANSCRIBE_ENGINE", "TRANSCRIBE_AUTO_MIN", "RUNPOD_API_KEY", "RUNPOD_WHISPER_ENDPOINT", "AI_VIDEO_PROVIDER", "SILENCE_ENGINE", "WORD_ALIGN")
+               "TRANSCRIBE_ENGINE", "TRANSCRIBE_AUTO_MIN", "RUNPOD_API_KEY", "RUNPOD_WHISPER_ENDPOINT", "AI_VIDEO_PROVIDER", "SILENCE_ENGINE", "WORD_ALIGN",
+               "STEMS_ENGINE")
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS provider_keys (
   env TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);"""

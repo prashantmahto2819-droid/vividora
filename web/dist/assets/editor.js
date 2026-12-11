@@ -153,6 +153,9 @@ function update(project) {
   if (E.montage) { const r = project.assets.find((a) => a.kind === "render"); const v = $("#pv", E.root); if (r && v && !v.src.includes(r.id)) { v.src = r.url; E.dur = project.meta?.duration || E.dur; renderTimeline(); } if (E.tab === "montage") renderPanel(); }
   const fresh = JSON.stringify(project.meta?.shorts || []);
   if (fresh !== E.shortsSeen) { E.shortsSeen = fresh; if (!E.shortsDirty) { E.shorts = JSON.parse(fresh); if (E.tab === "shorts") renderPanel(); renderTimeline(); } }
+  // voice isolation finished / failed → the Audio tab shows the sliders (or the error), the preview hears the parts
+  if (finished.some((j) => j.kind === "stems")) { MIX.rebuild(); if (E.tab === "audio") { const pn = $("#ed-panel", E.root); const sc = pn?.scrollTop; renderPanel(); if (pn) pn.scrollTop = sc; } }
+  else if (E.tab === "audio" && activeJobs(project).some((j) => j.kind === "stems")) { const el = $("#stm-msg", E.root); const j = activeJobs(project).find((x) => x.kind === "stems"); if (el && j) el.textContent = `⏳ ${j.message || "कतार में"} ${j.progress ? Math.round(j.progress) + "%" : ""}`; }
   // a cutout finished (main video or a library clip) → the live preview / overlay picks it up
   if (finished.some((j) => j.kind === "matte_lib" && j.status === "done")) loadLib();
   if (!E.montage) { cutSync(); lutSync(); const st = $("#bd-status", E.root); if (st) { const h2 = bodyStatus(); if (st._h !== h2) { st._h = h2; st.innerHTML = h2; bindBodyStatus(st); } } }
@@ -2160,7 +2163,7 @@ function bindPanel() {
     const out = $(`[data-vcv="${k}"]`, panel); if (out) out.textContent = el.value; if (k === "volume") applyPreviewVolume(); touch(); }));
   on("#mus-duck", "onchange", (e) => { fx.music.duck = e.target.checked; touch(); });
   on("#mus-clear", "onclick", () => { fx.music.id = ""; touch(); renderPanel(); });
-  aimBind(panel);
+  aimBind(panel); stemsBind(panel);
   if (E.tab === "audio") dubBox(null, panel);
   if (E.tab === "audio" || E.tab === "media") quickRecBind(panel);
   on("#wm-op", "oninput", (e) => { fx.watermark.opacity = +e.target.value; touch(); });
@@ -2457,6 +2460,7 @@ function audioControls(dis) {
         <div class="irow">${slider("reverb")}${slider("echo")}</div><div class="irow">${slider("echo_ms")}${slider("chorus")}</div>
         <div class="irow">${slider("pitch")}${slider("width")}</div>
         <p class="small muted">“बदलाव सुनें” से 12 s में सुनें, फिर A/B से original से मिलाएँ। सब 0 = कोई effect नहीं।</p></details></div>
+    ${stemsHtml(dis)}
     ${aimHtml(dis)}
     <div class="box audioctl"><b>🎵 Background music</b>${music.id ? `<p class="small">${esc(libItem(music.id)?.name || music.id)}</p>` : `<p class="small muted">नीचे music में “लगाएँ” दबाएँ</p>`}
       <div class="irow">${field(`volume <b id="mus-vol-v">${Math.round((music.volume ?? 0.18) * 100)}%</b>`, `<input type="range" id="mus-vol" min="0" max="1" step="0.01" value="${music.volume ?? 0.18}" ${dis}>`)}${field("fade in/out (s)", `<input type="range" id="mus-fade" min="0" max="6" step="0.5" value="${music.fade ?? 1.5}" ${dis}>`)}</div>
@@ -3754,4 +3758,42 @@ function moSilentHelp(mo, dis) {
     <li>गाने को <b style="display:inline">${mo.plan ? moSongAt(mo) : "(plan बनने के बाद दिखेगा)"}</b> से शुरू करें — तभी cuts beat पर बैठेंगे।</li></ol>
     <div class="irow" style="align-items:center"><input id="mo-songlink" style="flex:1;min-width:0" value="${esc(mo.song_link || "")}" placeholder="गाने का app link (https://…) — वैकल्पिक" ${dis}>${link ? `<a class="btn small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">खोलें</a>` : ""}<button class="btn small" id="mo-songcopy" type="button">copy</button></div>
     <p class="small muted" style="margin-top:.3rem">link अगली बार «video बनाएँ» पर save होता है। गाना सिर्फ़ beat पहचानने में लगा है; export में उसकी आवाज़ नहीं है।</p></div>`;
+}
+
+// ---- voice isolation (आवाज़ और music अलग) — server: engine/stems.py, api/stems_api.py; preview: mix.js stemsOn()
+function stemsJob() { return (E.p.jobs || []).filter((j) => j.kind === "stems").sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; }
+function stemsHtml(dis) {
+  const { esc } = E.ctx; const fx = E.rs.effects; const st = fx.stems || {}; const W = E.stemWays;
+  const have = ["stem_voice", "stem_music"].every((k) => (E.p.assets || []).some((a) => a.kind === k)); const j = stemsJob();
+  const running = j && ["queued", "running"].includes(j.status); const info = E.p.meta?.stems;
+  const pct = (v) => Math.round((v ?? 1) * 100);
+  const way = (m) => W ? `${W.labels?.[m] || m}${W.available?.[m] ? "" : " — उपलब्ध नहीं"}${m === "fal" && W.cost?.fal ? ` · ≈ $${W.cost.fal.toFixed(3)}` : m === "local" ? " · सबसे साफ़, धीमा" : m === "basic" ? " · मुफ़्त, कम साफ़" : ""}` : m;
+  const ways = ["auto", "local", "fal", "basic"];
+  return `<div class="box audioctl" id="stm-box"><div class="row between"><b>🎚 आवाज़ और music अलग करें</b>${info ? `<span class="small muted">${esc(W?.labels?.[info.method] || info.method || "")}</span>` : ""}</div>
+    <p class="small muted" style="margin:.2rem 0 .4rem">recording में बोली हुई आवाज़ और पीछे का गाना / शोर दो हिस्सों में — फिर हर हिस्से की आवाज़ अलग। reel से गाना हटाना, या सिर्फ़ music रखना (karaoke)।</p>
+    ${running ? `<p class="small" id="stm-msg">⏳ ${esc(j.message || "कतार में")} ${j.progress ? Math.round(j.progress) + "%" : ""}</p>`
+      : `<div class="irow">${field("तरीका", `<select id="stm-way" ${dis}>${ways.map((m) => `<option value="${m}" ${(E.stemWay || "auto") === m ? "selected" : ""} ${m !== "auto" && W && !W.available?.[m] ? "disabled" : ""}>${m === "auto" ? `Auto${W ? " → " + esc(W.labels?.[W.chosen] || W.chosen) : ""}` : esc(way(m))}</option>`).join("")}</select>`)}
+        <button class="btn small ${have ? "" : "primary"}" id="stm-go" style="align-self:end" ${dis}>${have ? "↻ दोबारा अलग करें" : "✂ अलग करें"}</button></div>
+        ${j?.status === "failed" ? `<p class="small" style="color:var(--red)">नहीं हो पाया: ${esc(j.error || j.message || "")}</p>` : ""}
+        ${info?.note ? `<p class="small" style="color:var(--amber)">${esc(info.note)}</p>` : ""}`}
+    ${have ? `<label class="chk small" style="margin:.4rem 0"><input type="checkbox" id="stm-on" ${st.on ? "checked" : ""} ${dis}> <span><b>अलग किए हिस्से इस्तेमाल करें</b> <span class="muted">— preview और render दोनों में</span></span></label>
+      <div class="irow" ${st.on ? "" : 'style="opacity:.5"'}>${field(`🗣 आवाज़ <b id="stm-vv">${pct(st.voice)}%</b>`, `<input type="range" id="stm-v" min="0" max="2" step="0.05" value="${st.voice ?? 1}" ${dis || (st.on ? "" : "disabled")}>`)}
+        ${field(`🎵 पीछे का music / शोर <b id="stm-mv">${pct(st.music)}%</b>`, `<input type="range" id="stm-m" min="0" max="2" step="0.05" value="${st.music ?? 1}" ${dis || (st.on ? "" : "disabled")}>`)}</div>
+      <div class="irow" style="gap:.3rem;flex-wrap:wrap">${[["voice", "🗣 सिर्फ़ आवाज़", 1, 0], ["music", "🎵 सिर्फ़ music (karaoke)", 0, 1], ["soft", "आवाज़ आगे, music धीमा", 1.1, 0.35], ["both", "दोनों बराबर", 1, 1]].map(([k, l, v, m]) => `<button class="btn small quiet" data-stm="${v},${m}" ${dis}>${l}</button>`).join("")}</div>
+      <p class="small muted">«सिर्फ़ आवाज़» पर ऊपर का voice preset (EQ, किरदार…) सिर्फ़ आवाज़ पर लगता है, music पर नहीं। AI voice-over चालू हो तो वही चलेगी।</p>` : ""}</div>`;
+}
+function stemsBind(panel) {
+  const box = $("#stm-box", panel); if (!box) return; const { api, toast } = E.ctx; const fx = E.rs.effects;
+  if (!E.stemWays && !E.stemWaysLoading) { E.stemWaysLoading = true; api("GET", `/projects/${E.pid}/stems`).then((r) => { E.stemWays = r.ways; if (E.tab === "audio") { const sc = panel.scrollTop; renderPanel(); panel.scrollTop = sc; } }).catch(() => {}).finally(() => { E.stemWaysLoading = false; }); }
+  const set = (patch, re = false) => { fx.stems = { voice: 1, music: 1, ...(fx.stems || {}), ...patch }; touch(); MIX.rebuild(); if (re) { const sc = panel.scrollTop; renderPanel(); panel.scrollTop = sc; } };
+  const w = $("#stm-way", box); if (w) w.onchange = () => { E.stemWay = w.value; };
+  const go = $("#stm-go", box); if (go) go.onclick = async () => { go.disabled = true;
+    try { const r = await api("POST", `/projects/${E.pid}/stems`, { method: E.stemWay || "auto" }); E.p.jobs = [{ ...r.job, kind: "stems", status: "queued", created_at: new Date().toISOString() }, ...(E.p.jobs || [])];
+      toast("आवाज़ और music अलग हो रहे हैं — तैयार होने पर यहीं slider आएँगे"); E.ctx.load().catch(() => {}); const sc = panel.scrollTop; renderPanel(); panel.scrollTop = sc; }
+    catch (er) { toast(er.message); go.disabled = false; } };
+  const on = $("#stm-on", box); if (on) on.onchange = () => { set({ on: on.checked }, true); if (on.checked) toast("▶ चलाकर सुनें — अब आवाज़ और music अलग-अलग slider से"); };
+  const v = $("#stm-v", box), m = $("#stm-m", box);
+  if (v) v.oninput = () => { $("#stm-vv", box).textContent = Math.round(+v.value * 100) + "%"; set({ voice: +v.value }); };
+  if (m) m.oninput = () => { $("#stm-mv", box).textContent = Math.round(+m.value * 100) + "%"; set({ music: +m.value }); };
+  $$("[data-stm]", box).forEach((b) => (b.onclick = () => { const [vv, mm] = b.dataset.stm.split(",").map(Number); set({ on: true, voice: vv, music: mm }, true); }));
 }

@@ -40,11 +40,21 @@ function collect() {
     out.set("sfx:" + s._id, { key: "sfx:" + s._id, url: it.url, start: +s.at || 0, end: (+s.at || 0) + len, trim: +s.trim || 0, vol: s.volume ?? 0.8, fadeIn: +s.fade_in || 0, fadeOut: +s.fade_out || 0, loop: false, rate: sp, kf: s.vol_kf, lane: `audio:${s.track || 0}`, duck: 0 }); }
   for (const b of fx.broll || []) { if (!(+b.volume > 0)) continue; const it = H.libItem(b.id); if (!it?.url || it.kind === "image") continue;
     out.set("broll:" + b._id, { key: "broll:" + b._id, url: it.url, start: +b.start, end: +b.end, trim: +b.trim_in || 0, vol: +b.volume, fadeIn: 0, fadeOut: 0, loop: false, rate: +b.speed > 0 ? +b.speed : 1, lane: `broll:${b.track || 0}`, duck: 0, overlay: true }); }
+  // voice isolation: the voice part and the music part replace the video's own sound — both run on the SOURCE clock like the video
+  const st = stemsOn(); if (st) { const vvol = clamp(+(H.voiceVolume?.() ?? 1), 0, 2.5);
+    out.set("stem:voice", { key: "stem:voice", url: st.v.url, start: 0, end: 1e9, trim: 0, vol: clamp(+(fx.stems.voice ?? 1), 0, 2) * vvol, fadeIn: 0, fadeOut: 0, loop: false, rate: 1, lane: "audio", duck: 0, clock: "src" });
+    out.set("stem:music", { key: "stem:music", url: st.m.url, start: 0, end: 1e9, trim: 0, vol: clamp(+(fx.stems.music ?? 1), 0, 2), fadeIn: 0, fadeOut: 0, loop: false, rate: 1, lane: "audio", duck: 0, clock: "src" }); }
   const vt = fx.voice_track; if (vt && vt !== "original") { const a = (E.p.assets || []).find((x) => x.id === vt); if (a?.url)
     out.set("dub", { key: "dub", url: a.url, start: 0, end: dur, trim: 0, vol: 1, fadeIn: 0, fadeOut: 0, loop: false, rate: 1, lane: "audio", duck: 0 }); }
   return out;
 }
 
+// both stem files ready and the switch on (and no AI voice-over replacing the voice) → {v, m} assets
+export function stemsOn() {
+  const fx = H?.fx?.(); if (!fx?.stems?.on || (fx.voice_track && fx.voice_track !== "original" && fx.voice_track_mode !== "both")) return null;
+  const as = E?.p?.assets || []; const v = as.find((x) => x.kind === "stem_voice" && x.url), m = as.find((x) => x.kind === "stem_music" && x.url);
+  return v && m ? { v, m } : null;
+}
 function ensure(spec) {
   let n = nodes.get(spec.key);
   if (n && n.spec.url !== spec.url) { dispose(spec.key); n = null; }
@@ -92,6 +102,7 @@ export function applyVideo() {
   const v = H.video(); if (!v) return; const fx = H.fx();
   let g = laneGain("audio") * clamp(+(H.voiceVolume?.() ?? 1), 0, 2.5);
   const vt = fx.voice_track; if (vt && vt !== "original") g *= fx.voice_track_mode === "both" ? clamp(+(fx.voice_track_under ?? 0.25), 0, 1) : 0;
+  if (ctx && stemsOn()) g = 0;   // the separated parts play instead (needs the audio graph — before the first play the video stays audible)
   v.volume = clamp(g, 0, 1); v.muted = g <= 0.001;
 }
 
@@ -101,12 +112,12 @@ export function tick(t) {
   const v = H.video(); const playing = v && !v.paused; const out = H.outOf(t); const now = ctx.currentTime;
   const talk = speaking(t); duckLevel += ((talk ? 1 : 0) - duckLevel) * (talk ? 0.35 : 0.06);  // fast attack, slow release
   for (const n of nodes.values()) {
-    const s = n.spec; const local = out - s.start; const len = s.end - s.start;
+    const s = n.spec; const local = s.clock === "src" ? t : out - s.start; const len = s.end - s.start;
     const active = playing && local >= 0 && local < len;
     if (!active) { if (!n.el.paused) n.el.pause(); n.gain.gain.setTargetAtTime(0, now, 0.02); continue; }
     const want = s.trim + local * s.rate; const have = n.el.currentTime;
     const expect = s.loop && n.el.duration > 0 ? want % n.el.duration : want;
-    if (n.el.paused || Math.abs(have - expect) > 0.3) { try { n.el.currentTime = expect; } catch (e) { /* not seekable yet */ } }
+    if (n.el.paused || Math.abs(have - expect) > (s.clock === "src" ? 0.12 : 0.3)) { try { n.el.currentTime = expect; } catch (e) { /* not seekable yet */ } }
     n.el.playbackRate = clamp(s.rate * (v.playbackRate || 1), 0.25, 4);
     if (n.el.paused) n.el.play().catch(() => {});
     let g = s.vol * laneGain(s.lane);
