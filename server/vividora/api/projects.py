@@ -889,7 +889,8 @@ async def media(request: Request):
 @require("viewer")
 async def presets(request: Request, user: dict):
     from ..engine import dub as dub_eng
-    fonts = ["Noto Sans Devanagari", "Poppins", "Baloo 2", "Mukta", "Hind", "Lora", "FreeSerif"]
+    from .fonts_api import families
+    fonts = [*families(), "FreeSerif"]
     return ok({"platforms": list(platforms().values()), "caption_styles": list(caption_styles().values()),
                "fonts": fonts, "looks": [{"id": k, "label": v["label"]} for k, v in LOOKS.items()],
                "extras": [{"id": k, "label": v["label"]} for k, v in EXTRAS.items()],

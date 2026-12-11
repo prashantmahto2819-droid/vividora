@@ -3,6 +3,7 @@ import * as ED from "./editor.js";
 import * as REC from "./record.js";
 import * as TH from "./thumbs.js";
 import * as VO from "./voice.js";
+import * as FT from "./fonts.js";
 import * as CHS from "./chars.js";
 import * as SCN from "./scenes.js";
 import * as TL from "./tools.js";
@@ -94,7 +95,7 @@ function toast(msg, ms = 2600) {
 // ---------- routing ----------
 function parseRoute() {
   const full = location.hash.replace(/^#/, "") || "/"; const [p, qs] = full.split("?");
-  const [, kind, id] = p.match(/^\/(projects|users|status|new|settings|plan|analytics|record|library|thumbs|templates|publish|trends|help|account|compress|billing|admin|signup|forgot|reset|characters3d|scenes3d|characters|scenes|copilot|yt-shorts|documentary|voicestudio|image3d|api)?\/?([^/]*)/) || [];
+  const [, kind, id] = p.match(/^\/(projects|users|status|new|settings|plan|analytics|record|library|thumbs|templates|publish|trends|help|account|compress|billing|admin|signup|forgot|reset|characters3d|scenes3d|characters|scenes|copilot|yt-shorts|documentary|voicestudio|image3d|api|fonts)?\/?([^/]*)/) || [];
   return { kind: kind || "home", id, q: new URLSearchParams(qs || "") };
 }
 function go(path) { location.hash = path; }
@@ -104,7 +105,7 @@ window.addEventListener("hashchange", () => { S.route = parseRoute(); document.b
 async function load() {
   if (!S.token) return;
   const r = S.route;
-  if (!S.presets) S.presets = await api("GET", "/presets").catch(() => null);
+  if (!S.presets) { S.presets = await api("GET", "/presets").catch(() => null); FT.loadCatalog(api).catch(() => {}); } // @font-face for the whole font pack (each file downloads only when used)
   S.channels = await api("GET", "/channels").catch(() => []);
   if (!S.channels.find((c) => c.id === S.channel)) S.channel = S.channels[0]?.id || "";
   const allCh = r.kind === "projects" && !r.id && S.pch === "all";
@@ -150,14 +151,14 @@ function schedulePoll() {
   if (busy || anyBusy || compBusy || ytBusy || S.route.kind === "status") S.poll = setTimeout(() => load().then(renderSoft), busy || compBusy || ytBusy ? 2500 : 6000);
 }
 // a background poll must never wipe a form someone is filling in: the upload/montage page keeps chosen files in memory
-function renderSoft() { if ((document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) || $("#pmenu") || ["thumbs", "new", "record", "templates", "characters", "scenes", "characters3d", "scenes3d", "voicestudio", "image3d", "api", "documentary"].includes(S.route.kind) || $("[data-keep]")) { schedulePoll(); return; } render(); }
+function renderSoft() { if ((document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) || $("#pmenu") || ["thumbs", "new", "record", "templates", "characters", "scenes", "characters3d", "scenes3d", "voicestudio", "image3d", "api", "documentary", "fonts"].includes(S.route.kind) || $("[data-keep]")) { schedulePoll(); return; } render(); }
 
 // ---------- shell: left nav, mobile top bar + tab bar ----------
 // Sidebar, grouped by what you are doing. Every section folds (click its name); the one you are in is always open.
 const NAV = [
   [null, [["home", "#/", "home", "Home"], ["projects", "#/projects", "grid", "Projects"]]],
   ["वीडियो बनाएँ", [["record", "#/record", "rec", "Record", 1], ["edit", "#/new?quick=1", "film", "Timeline Editor", 1], ["new", "#/new", "upload", "Upload", 1], ["montage", "#/new?type=montage", "music", "Montage", 1], ["yt-shorts", "#/yt-shorts", "film", "YT → Shorts", 1], ["documentary", "#/documentary", "film", "Auto Documentary", 1], ["compress", "#/compress", "zip", "Compress", 1]]],
-  ["Design · आवाज़ · 3D", [["thumbs", "#/thumbs", "image", "Thumbnails"], ["templates", "#/templates", "image", "Templates"], ["voicestudio", "#/voicestudio", "music", "Voice Studio (TTS)", 1], ["characters", "#/characters", "person", "Characters", 1], ["scenes", "#/scenes", "clap", "Scenes", 1], ["characters3d", "#/characters3d", "cube", "3D Studio", 1], ["image3d", "#/image3d", "cube", "Image → 3D (.glb)", 1]]],
+  ["Design · आवाज़ · 3D", [["thumbs", "#/thumbs", "image", "Thumbnails"], ["fonts", "#/fonts", "image", "Font Studio (हिंदी)"], ["templates", "#/templates", "image", "Templates"], ["voicestudio", "#/voicestudio", "music", "Voice Studio (TTS)", 1], ["characters", "#/characters", "person", "Characters", 1], ["scenes", "#/scenes", "clap", "Scenes", 1], ["characters3d", "#/characters3d", "cube", "3D Studio", 1], ["image3d", "#/image3d", "cube", "Image → 3D (.glb)", 1]]],
   ["Channel बढ़ाएँ", [["plan", "#/plan", "bulb", "Plan"], ["trends", "#/trends", "trend", "Trends"], ["analytics", "#/analytics", "chart", "Analytics"], ["dashboard", "#/dashboard", "grid", "Dashboard"], ["copilot", "#/copilot", "pulse", "Copilot"], ["publish", "#/publish", "send", "Publish"]]],
   ["Library & Brand", [["library", "#/library", "lib", "Library"], ["settings", "#/settings", "tv", "Channels & Brand"]]],
   ["Settings", [["account", "#/account", "gear", "Account & Security"], ["api", "#/api", "gear", "API & Keys", 1], ["users", "#/users", "tv", "Users", 2], ["status", "#/status", "pulse", "Status"], ["help", "#/help", "help", "सीखें (Tutorials)"]]],
@@ -255,6 +256,14 @@ function render() {
     return;
   }
   if ((app.dataset.mode || "").startsWith("3d:")) C3D.unmount();
+  if (r.kind === "fonts") {
+    // Font Studio keeps its own state (text, design, preview canvas)
+    if (app.dataset.mode === "fonts") return;
+    ED.unmount(); app.dataset.mode = "fonts"; app.innerHTML = shellHTML(`<h2 style="margin:.2rem 0 .3rem">🅰 Font Studio</h2><div id="fsroot"></div>`, true); bindShell();
+    FT.mount($("#fsroot"), { S, api, esc, toast }).catch((e) => toast(e.message));
+    return;
+  }
+  if (app.dataset.mode === "fonts") FT.unmount();
   const edKey = S.project ? "editor:" + S.project.id : "";
   // a re-transcribe / re-cut of a project that is already open keeps the editor (it shows the progress and locks editing)
   const reworking = S.project && ["transcribing", "cutting"].includes(S.project.status) && S.project.edl && app.dataset.mode === edKey;

@@ -5,6 +5,7 @@
 // OUTPUT time (after cuts) because that is what the renderer needs. outOf()/srcOf() map
 // between them so the timeline can show everything on one ruler.
 
+import * as FT from "./fonts.js";
 let E = null;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -1558,7 +1559,7 @@ function _renderInspector() {
   } else if (type === "hook") {
     h = `<h3>Heading / Hook</h3><p class="small muted">शुरू के कुछ सेकंड वीडियो पर बड़ा दिखता है।</p>${field("लिखें ( | से नई लाइन )", `<textarea data-k="text" rows="2" ${dis}>${esc(it.text || "")}</textarea>`)}
       <div class="irow">${field("कितने सेकंड", num("seconds", it.seconds || 3, 0.5, 1, 15))}${field("जगह", `<select data-k="position" ${dis}>${["top", "center", "bottom"].map((p) => `<option value="${p}" ${(it.position || "top") === p ? "selected" : ""}>${{ top: "ऊपर", center: "बीच", bottom: "नीचे" }[p]}</option>`).join("")}</select>`)}</div>
-      <div class="irow">${field("आकार", `<input type="range" data-k="size_scale" min="0.5" max="1.8" step="0.05" value="${it.size_scale || 1}" ${dis}>`)}${field("font", `<select data-k="font" ${dis}><option value="">style जैसा</option>${fontList().map((f) => `<option ${it.font === f ? "selected" : ""}>${f}</option>`).join("")}</select>`)}</div>
+      <div class="irow">${field("आकार", `<input type="range" data-k="size_scale" min="0.5" max="1.8" step="0.05" value="${it.size_scale || 1}" ${dis}>`)}${field("font", `<select data-k="font" ${dis}><option value="">style जैसा</option>${fontOpts(it.font)}</select>`)}</div>
       <div class="irow">${field("अक्षर रंग", `<input type="color" data-k="color" value="${it.color || "#111111"}" ${dis}>`)}${field("पीछे का रंग", `<input type="color" data-k="bg" value="${it.bg || "#FFD400"}" ${dis}>`)}<label class="chk small"><input type="checkbox" data-k="italic" ${it.italic ? "checked" : ""} ${dis}> <i>italic</i></label></div>
       <div class="irow"><button class="btn small" data-act="seek0">शुरू पर जाएँ</button><button class="btn small danger quiet" data-act="del">${ICON.trash} हटाएँ</button></div>`;
   } else if (type === "video" || type === "seg") {
@@ -1791,7 +1792,7 @@ function renderPanel() {
       <h4>अपने हिसाब से</h4>
       <div class="irow">${field("आकार", `<input type="range" id="cap-size" min="0.6" max="1.8" step="0.05" value="${ov.size_scale ?? 1}" ${dis}>`)}${field("जगह", `<select id="cap-pos" ${dis}><option value="">style जैसी</option>${["bottom", "center", "top"].map((p) => `<option value="${p}" ${ov.position === p ? "selected" : ""}>${{ bottom: "नीचे", center: "बीच", top: "ऊपर" }[p]}</option>`).join("")}</select>`)}</div>
       <div class="irow">${field("शब्द / line", `<input type="number" id="cap-maxw" min="1" max="12" placeholder="${styleOf()?.max_words || 5}" value="${ov.max_words || ""}" ${dis} title="एक line में कितने शब्द (style default: ${styleOf()?.max_words || 5})">`)}${field("lines", `<select id="cap-maxl" ${dis} title="कितनी lines एक साथ दिखें"><option value="" ${!ov.max_lines ? "selected" : ""}>style (${styleOf()?.max_lines || 2})</option>${[1, 2, 3, 4].map((n) => `<option value="${n}" ${+ov.max_lines === n ? "selected" : ""}>${n} line${n > 1 ? "s" : ""}</option>`).join("")}</select>`)}</div>
-      <div class="irow">${field("font", `<select id="cap-font" ${dis}><option value="">style जैसा</option>${fontList().map((f) => `<option ${ov.font === f ? "selected" : ""}>${f}</option>`).join("")}</select>`)}</div>
+      <div class="irow">${field("font", `<select id="cap-font" ${dis}><option value="">style जैसा</option>${fontOpts(ov.font)}</select>`)}</div>
       <div class="irow">${field("अक्षर", `<input type="color" id="cap-primary" value="${ov.primary || "#ffffff"}" ${dis}>`)}${field("highlight", `<input type="color" id="cap-highlight" value="${ov.highlight || "#ffd400"}" ${dis}>`)}${field("outline", `<input type="color" id="cap-outline-color" value="${ov.outline_color || "#000000"}" ${dis}>`)}${field("", `<label class="chk small"><input type="checkbox" id="cap-usecolors" ${ov.primary ? "checked" : ""} ${dis}> रंग लागू</label>`)}</div>
       <div class="irow"><label class="chk small"><input type="checkbox" id="cap-italic" ${ov.italic === true ? "checked" : ""} ${dis}> <i>तिरछा (italic)</i></label><label class="chk small"><input type="checkbox" id="cap-upper" ${ov.uppercase === true ? "checked" : ""} ${dis}> ABC uppercase</label><label class="chk small"><input type="checkbox" id="cap-bold" ${ov.bold === false ? "" : "checked"} ${dis}> <b>bold</b></label></div>
       <div class="irow">${field("अक्षरों के बीच जगह", `<input type="range" id="cap-spacing" min="-0.005" max="0.02" step="0.001" value="${ov.letter_spacing === "" || ov.letter_spacing == null ? 0 : ov.letter_spacing}" ${dis}>`)}${field("outline मोटाई", `<input type="range" id="cap-outline" min="0" max="3" step="0.1" value="${ov.outline_scale === "" || ov.outline_scale == null ? 1 : ov.outline_scale}" ${dis}>`)}${field("shadow", `<input type="range" id="cap-shadow" min="0" max="3" step="0.1" value="${ov.shadow_scale === "" || ov.shadow_scale == null ? 1 : ov.shadow_scale}" ${dis}>`)}</div>
@@ -1811,6 +1812,7 @@ function renderPanel() {
     h = `<div class="ph"><h3>Text</h3><span class="small muted">playhead पर जुड़ेगा</span></div>
       <div class="irow" style="margin-bottom:.6rem"><button class="btn small" id="hook-edit" ${dis}>🪝 Heading / Hook ${E.rs.hook.text ? "बदलें" : "जोड़ें"}</button>${E.rs.hook.text ? `<span class="small muted grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(E.rs.hook.text)}</span>` : ""}</div>
       <div class="box hookbox"><div class="row between"><b>🎯 Hook studio</b><button class="btn small" id="hk-load">score + options</button></div><div id="hk-body" class="small muted">पहले 3 सेकंड कितने दमदार हैं — score, सुधार और 3 hook options।</div></div>
+      <div class="box"><div class="row between"><b>🅰 Font Studio</b><button class="btn small primary" id="fs-open" ${dis}>खोलें</button></div><p class="small muted" style="margin:.3rem 0 0">हिंदी/English stylish text — gradient, 3D, outline, glow, सजावटी curl वाले सिरे। बनते ही sticker बनकर playhead पर लगता है।</p></div>
       ${textGallery(dis)}
       <div class="box"><b>अपने fonts</b><p class="small muted">Google Fonts या किसी free site से .ttf/.otf font upload करें — text, captions और heading सब में चुन सकेंगे। ${(E.lib || []).filter((x) => x.kind === "font").map((x) => `<span class="pill small" style="font-family:'${esc(x.meta?.family || x.name)}'">${esc(x.meta?.family || x.name)}</span>`).join(" ")}</p>
         <label class="btn small">⬆ Font upload<input type="file" id="font-up" accept=".ttf,.otf" multiple hidden ${dis}></label><div id="lib-progress"></div></div>
@@ -1933,7 +1935,7 @@ function renderPanel() {
         ${field("logo", `<select id="mo-wm" ${dis}><option value="">नहीं</option>${logos.map((l) => `<option value="${l.id}" ${mo.watermark === l.id ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>`)}</div>
       <details ${mo.texts || mo.text_mode !== "bars" ? "open" : ""}><summary class="small">Text lines (एक line = एक message, | से line break)</summary>${field("", `<textarea id="mo-texts" rows="3" ${dis}>${esc(mo.texts)}</textarea>`)}
       ${auto ? field("कब दिखे", sel("mo-textmode", [["bars", "हर bar पर एक line (धीरे)"], ["beats", "हर strong beat पर एक word (तेज़)"], ["names", "clip के नाम से words, beat पर"]], mo.text_mode || "bars")) : ""}
-      <div class="irow">${field("font", `<select id="mo-font" ${dis}>${fontList().map((f) => `<option ${mo.font === f ? "selected" : ""}>${f}</option>`).join("")}</select>`)}${field("रंग", `<input type="color" id="mo-color" value="${mo.text_color}" ${dis}>`)}${field(`आकार <b id="mo-sizev">${Math.round(mo.text_size * 100)}</b>`, `<input type="range" id="mo-size" min="0.03" max="0.2" step="0.005" value="${mo.text_size}" ${dis}>`)}</div>
+      <div class="irow">${field("font", `<select id="mo-font" ${dis}>${fontOpts(mo.font)}</select>`)}${field("रंग", `<input type="color" id="mo-color" value="${mo.text_color}" ${dis}>`)}${field(`आकार <b id="mo-sizev">${Math.round(mo.text_size * 100)}</b>`, `<input type="range" id="mo-size" min="0.03" max="0.2" step="0.005" value="${mo.text_size}" ${dis}>`)}</div>
       <div class="irow" style="flex-wrap:wrap;gap:.3rem;align-items:center"><span class="small muted">जगह:</span>${[["ऊपर", 0.5, 0.14], ["बीच", 0.5, 0.5], ["नीचे", 0.5, 0.82]].map(([l, x, y]) => `<button class="btn small ${Math.abs((mo.text_pos || [.5, .5])[1] - y) < 0.01 && Math.abs((mo.text_pos || [.5, .5])[0] - x) < 0.01 ? "primary" : ""}" data-motpos="${x},${y}" ${dis}>${l}</button>`).join("")}</div>
       <p class="small muted">✥ video पर पीली dashed box को <b>खींचकर</b> text कहीं भी रखें, कोने का गोला खींचकर <b>छोटा-बड़ा</b> करें (video रुका हो तब दिखती है)। बदलने के बाद video दोबारा बनाना होता है।</p></details>
       ${auto ? `<div class="irow" style="margin-top:.6rem"><button class="btn primary" id="mo-auto" ${dis}>✨ Auto edit करो (plan + video)</button><button class="btn" id="mo-plan" ${dis}>सिर्फ़ plan</button></div>`
@@ -2151,6 +2153,7 @@ function bindPanel() {
   on("#hk-load", "onclick", async () => { const box = $("#hk-body", panel); box.textContent = "जाँच हो रही है…"; try { await flush(); E.hk = await api("GET", `/projects/${E.pid}/hooks`); showHooks(); } catch (e) { box.textContent = e.message; } });
   if (E.hk) showHooks();
   on("#font-up", "onchange", async (e) => { for (const f of e.target.files) await libUpload("font", f); });
+  on("#fs-open", "onclick", () => openFontStudio());
   on("#t-q", "oninput", (e) => { E.tQ = e.target.value; clearTimeout(E.tqT); E.tqT = setTimeout(() => { renderPanel(); const q = $("#t-q", panel); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 250); });
   $$("[data-title-id]", panel).forEach((li) => (li.onclick = () => { const ti = fx.titles.find((x) => x._id === li.dataset.titleId); select({ type: "title", id: ti._id }); seek(srcOf(ti.start)); }));
   // project clips
@@ -2340,6 +2343,24 @@ async function uploadClip(file, onProgress, startAfter) {
 }
 function libItem(id) { return (E.lib || []).find((x) => x.id === id); }
 async function loadRefs() { try { E.refs = await E.ctx.api("GET", `/refs?project_id=${E.pid}`); } catch { E.refs = []; } if (E && E.tab === "refs") renderPanel(); }
+// the font pack grouped: हिंदी + English fonts first, then English-only, then the creator's uploads
+function fontOpts(cur) {
+  const own = new Set((E.lib || []).filter((x) => x.kind === "font").map((x) => x.meta?.family || x.name)); const cat = FT.catalogSync();
+  const hi = [], en = [], mine = [], other = [];
+  for (const f of fontList()) { const c = cat[f]; (own.has(f) ? mine : c === "hi" ? hi : c === "en" ? en : other).push(f); }
+  const og = (l, a) => (a.length ? `<optgroup label="${l}">${a.map((f) => `<option ${cur === f ? "selected" : ""}>${f}</option>`).join("")}</optgroup>` : "");
+  return og("हिंदी + English", hi) + og("English", en) + og("मेरे fonts", mine) + og("और", other);
+}
+function openFontStudio() {
+  if (!E.canEdit) return; const wrap = document.createElement("div"); wrap.className = "fsmodal";
+  wrap.innerHTML = `<style>.fsmodal{position:fixed;inset:0;z-index:300;background:rgba(5,8,15,.72);display:grid;place-items:center;padding:max(12px,env(safe-area-inset-top)) 12px 12px}.fsmodal>div{background:var(--bg,#0e1320);color:var(--text,#eee);border-radius:16px;width:min(1180px,100%);max-height:100%;overflow:auto;padding:1rem;box-shadow:0 20px 60px #0008}.fsmodal .fshd{display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem}</style>
+    <div><div class="fshd"><b>🅰 Font Studio — stylish text बनाकर video में लगाएँ</b><button class="btn small" data-fsclose>✕ बंद</button></div><div id="fsm-root"></div></div>`;
+  document.body.appendChild(wrap);
+  const close = () => { FT.unmount(); wrap.remove(); };
+  wrap.querySelector("[data-fsclose]").onclick = close; wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  FT.mount(wrap.querySelector("#fsm-root"), { S: E.ctx.S, api: E.ctx.api, esc: E.ctx.esc, toast: E.ctx.toast }, { inEditor: true, tab: "design",
+    onUse: (it) => { E.lib = E.lib || []; if (!E.lib.some((x) => x.id === it.id)) E.lib.unshift(it); close(); libAdd(it); E.ctx.toast("📌 Stylish text playhead पर लग गया — खींचकर जगह और आकार बदलें"); } });
+}
 function fontList() { return [...new Set([...(E.ctx.S.presets?.fonts || []), ...(E.lib || []).filter((x) => x.kind === "font").map((x) => x.meta?.family || x.name)])]; }
 function injectFonts() {
   const fonts = (E.lib || []).filter((x) => x.kind === "font"); let st = document.getElementById("vivid-user-fonts");

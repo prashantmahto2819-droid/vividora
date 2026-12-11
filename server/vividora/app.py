@@ -158,6 +158,8 @@ def create_app() -> Starlette:
     api_routes += timelines_api.routes  # several timelines (versions) in one project
     from .api import stems_api
     api_routes += stems_api.routes  # voice isolation: आवाज़ और music अलग
+    from .api import fonts_api
+    api_routes += fonts_api.routes  # Font Studio: Hindi + English font pack, Hinglish → हिंदी typing
     from .api import themes_api
     api_routes += themes_api.routes  # one-click themes
     from .api import saas_api

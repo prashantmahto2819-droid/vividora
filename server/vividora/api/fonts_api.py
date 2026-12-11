@@ -1,0 +1,170 @@
+"""Font Studio backend: the bundled font pack, font files for the browser, and Hinglish → Hindi typing.
+
+GET /fonts/catalog          → every bundled family (Hindi + English, OFL/Apache) + the workspace's uploaded fonts
+GET /fonts/f/{file}         → the font file itself (public: CSS @font-face can't send a login header; all are free fonts)
+GET /fonts/translit?text=   → "namaste dosto" → ["नमस्ते दोस्तों", …] (Google Input Tools, offline fallback)
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import urllib.parse
+import urllib.request
+from functools import lru_cache
+from pathlib import Path
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import FileResponse
+from starlette.routing import Route
+
+from .. import db
+from .deps import ApiError, ok, rate_limit, require
+
+FONTS_DIR = Path(__file__).resolve().parents[2] / "fonts"
+_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(ttf|otf)$")
+CATS = {"clean": "Simple", "display": "Display / Bold", "elegant": "Elegant / Serif", "handwriting": "हाथ की लिखावट",
+        "script": "Script", "calligraphy": "Calligraphy", "bold": "Heavy / Bold", "comic": "Comic", "cute": "Cute / गोल",
+        "retro": "Retro", "tech": "Tech / Gaming", "army": "Stencil / Army", "horror": "Horror", "gothic": "Gothic"}
+
+
+@lru_cache(maxsize=1)
+def catalog() -> list[dict]:
+    try:
+        cat = json.loads((FONTS_DIR / "catalog.json").read_text())
+    except (OSError, ValueError):
+        cat = []
+    return [c for c in cat if all((FONTS_DIR / f).exists() for f in c.get("files", {}).values())]
+
+
+def families() -> list[str]:
+    """Hindi families first, then English — the editor's font list."""
+    return [c["family"] for c in catalog()] or ["Noto Sans Devanagari", "Poppins", "Baloo 2", "Mukta", "Hind", "Lora"]
+
+
+@require("viewer")
+async def font_catalog(request: Request, user: dict):
+    with db.tx() as c:
+        rows = c.execute("SELECT id, name, meta FROM library WHERE workspace_id = ? AND kind = 'font' ORDER BY created_at DESC",
+                         (user["workspace_id"],)).fetchall()
+    own = []
+    for r in rows:
+        meta = json.loads(r["meta"] or "{}") if isinstance(r["meta"], str) else (r["meta"] or {})
+        own.append({"family": meta.get("family") or r["name"], "script": "own", "cat": "own", "url": f"/api/library/{r['id']}/file", "id": r["id"]})
+    fonts = [{**c, "urls": {k: f"/api/fonts/f/{v}" for k, v in c["files"].items()}} for c in catalog()]
+    return ok({"fonts": fonts, "own": own, "cats": CATS})
+
+
+async def font_file(request: Request):
+    name = request.path_params["name"]
+    p = FONTS_DIR / name
+    if not _FILE_RE.match(name) or not p.is_file():
+        raise ApiError(404, "font नहीं मिला")
+    return FileResponse(p, media_type="font/ttf" if name.endswith(".ttf") else "font/otf",
+                        headers={"cache-control": "public, max-age=2592000, immutable", "access-control-allow-origin": "*"})
+
+
+# ---------- Hinglish → Devanagari ----------
+_tl_cache: dict[str, list[str]] = {}
+_tl_lock = threading.Lock()
+
+_V = [("aa", "ा", "आ"), ("ai", "ै", "ऐ"), ("au", "ौ", "औ"), ("ee", "ी", "ई"), ("ii", "ी", "ई"), ("oo", "ू", "ऊ"), ("uu", "ू", "ऊ"),
+      ("ri", "ृ", "ऋ"), ("a", "", "अ"), ("i", "ि", "इ"), ("u", "ु", "उ"), ("e", "े", "ए"), ("o", "ो", "ओ")]
+_C = [("ksh", "क्ष"), ("chh", "छ"), ("shh", "ष"), ("gya", "ज्ञ"), ("kh", "ख"), ("gh", "घ"), ("ch", "च"), ("jh", "झ"), ("th", "थ"), ("dh", "ध"),
+      ("ph", "फ"), ("bh", "भ"), ("sh", "श"), ("ng", "ङ"), ("k", "क"), ("g", "ग"), ("c", "क"), ("j", "ज"), ("t", "त"), ("d", "द"), ("n", "न"),
+      ("p", "प"), ("f", "फ़"), ("b", "ब"), ("m", "म"), ("y", "य"), ("r", "र"), ("l", "ल"), ("v", "व"), ("w", "व"), ("s", "स"), ("h", "ह"),
+      ("z", "ज़"), ("q", "क़"), ("x", "क्स")]
+
+
+def local_translit(word: str) -> str:
+    """Rough offline phonetic scheme — only used when Google Input Tools can't be reached."""
+    w, out, i, prev_cons = word.lower(), "", 0, False
+    while i < len(w):
+        for k, cons in _C:
+            if w.startswith(k, i):
+                if prev_cons:
+                    out += "्"
+                out += cons
+                i += len(k)
+                prev_cons = True
+                break
+        else:
+            for k, matra, full in _V:
+                if w.startswith(k, i):
+                    if prev_cons:
+                        out += matra
+                    else:
+                        out += full
+                    i += len(k)
+                    prev_cons = False
+                    break
+            else:
+                if prev_cons and w[i] in "0123456789":
+                    prev_cons = False
+                out += w[i]
+                i += 1
+                prev_cons = False
+    if out.endswith("न्") or out.endswith("म्"):
+        out = out[:-2] + "ं"
+    return out
+
+
+def _google_word(word: str, lang: str) -> list[str]:
+    key = f"{lang}:{word.lower()}"
+    if key in _tl_cache:
+        return _tl_cache[key]
+    url = ("https://inputtools.google.com/request?" +
+           urllib.parse.urlencode({"text": word, "itc": f"{lang}-t-i0-und", "num": 5, "cp": 0, "cs": 1, "ie": "utf-8", "oe": "utf-8"}))
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Vividora"}), timeout=6) as r:
+        data = json.loads(r.read())
+    if not data or data[0] != "SUCCESS":
+        raise ValueError("no suggestions")
+    sug = [s for s in data[1][0][1]][:5]
+    with _tl_lock:
+        if len(_tl_cache) > 20000:
+            _tl_cache.clear()
+        _tl_cache[key] = sug
+    return sug
+
+
+def translit(text: str, lang: str = "hi", fetch=_google_word) -> dict:
+    """→ {"text": best full sentence, "words": [{src, options}]}. Non-Latin pieces pass through untouched."""
+    parts = re.split(r"([A-Za-z]+)", text)
+    words, out, online = [], [], True
+    for p in parts:
+        if not re.fullmatch(r"[A-Za-z]+", p or ""):
+            out.append(p)
+            continue
+        opts: list[str] = []
+        if online:
+            try:
+                opts = fetch(p, lang)
+            except Exception:  # noqa: BLE001 — offline, blocked, rate-limited
+                online = False
+        if not opts:
+            opts = [local_translit(p)]
+        words.append({"src": p, "options": opts})
+        out.append(opts[0])
+    return {"text": "".join(out), "words": words, "online": online}
+
+
+@require("viewer")
+async def font_translit(request: Request, user: dict):
+    rate_limit(request, "translit", 240)
+    text = str(request.query_params.get("text") or "")[:400]
+    lang = request.query_params.get("lang") or "hi"
+    if lang not in ("hi", "mr", "ne", "sa", "gu", "pa", "bn"):
+        lang = "hi"
+    if not text.strip():
+        return ok({"text": "", "words": [], "online": True})
+    if len(re.findall(r"[A-Za-z]+", text)) > 60:
+        raise ApiError(422, "एक बार में 60 शब्द तक")
+    return ok(await run_in_threadpool(translit, text, lang))
+
+
+routes = [
+    Route("/fonts/catalog", font_catalog),
+    Route("/fonts/f/{name}", font_file),
+    Route("/fonts/translit", font_translit),
+]
