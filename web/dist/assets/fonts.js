@@ -16,23 +16,23 @@ const DEF = () => ({ font: "Rozha One", bold: false, spacing: 0, lineh: 1.15, al
   fill: { type: "grad", c1: "#fff3b0", c2: "#f5b700", c3: "#b86b00", angle: 90 },
   stroke: { w: 4, c: "#3a1f00" }, stroke2: { w: 0, c: "#ffffff" }, shadow: { on: true, x: 4, y: 8, blur: 14, c: "#000000" },
   depth: { d: 0, c: "#6b3a00", angle: 60 }, glow: { b: 0, c: "#ffd54a" },
-  fl: { start: "none", end: "curl", under: "none", len: 1, thick: 1, color: "" }, canvas: { preset: "sticker", bg: "grad", bg1: "#1a1033", bg2: "#5b1a4a", img: null } });
+  fl: { start: "curl", end: "curl", under: "swoosh", len: 1, thick: 1, color: "" }, canvas: { preset: "sticker", bg: "grad", bg1: "#1a1033", bg2: "#5b1a4a", img: null } });
 
 const PRESETS = {
-  "सुनहरा 3D": { font: "Rozha One", fill: { type: "grad", c1: "#fff6c2", c2: "#f2c230", c3: "#a76a00", angle: 90 }, stroke: { w: 4, c: "#4a2b00" }, stroke2: { w: 0 }, depth: { d: 9, c: "#5e3600", angle: 60 }, glow: { b: 0 }, shadow: { on: true, x: 0, y: 10, blur: 18, c: "#000000" } },
+  "सुनहरा 3D": { font: "Rozha One", fill: { type: "grad", c1: "#fff6c2", c2: "#f2c230", c3: "#a76a00", angle: 90 }, stroke: { w: 4, c: "#4a2b00" }, stroke2: { w: 0 }, depth: { d: 9, c: "#5e3600", angle: 60 }, glow: { b: 0 }, shadow: { on: true, x: 0, y: 10, blur: 18, c: "#000000" }, fl: { start: "curl", end: "curl", under: "none", len: 1, thick: 1, color: "" } },
   "Royal सिरे": { font: "Tillana", bold: true, fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 4, c: "#c9a227" }, stroke2: { w: 7, c: "#3b0a45" }, depth: { d: 0 }, glow: { b: 0 }, fl: { start: "curl", end: "spiral", under: "swoosh", len: 1, thick: 1, color: "" } },
-  "Neon": { font: "Yatra One", fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 3, c: "#ff2bd6" }, stroke2: { w: 0 }, glow: { b: 34, c: "#ff2bd6" }, depth: { d: 0 }, shadow: { on: false }, canvas: { bg: "solid", bg1: "#0b0420" } },
-  "आग 🔥": { font: "Gajraj One", fill: { type: "grad", c1: "#fff200", c2: "#ff7a00", c3: "#e00000", angle: 90 }, stroke: { w: 3, c: "#3a0000" }, stroke2: { w: 0 }, glow: { b: 26, c: "#ff6a00" }, depth: { d: 0 } },
-  "Insta gradient": { font: "Baloo 2", bold: true, fill: { type: "grad", c1: "#feda75", c2: "#d62976", c3: "#4f5bd5", angle: 20 }, stroke: { w: 0 }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, shadow: { on: true, x: 0, y: 6, blur: 12, c: "#00000088" } },
-  "Shadow pop": { font: "Modak", fill: { type: "solid", c1: "#ffe600" }, stroke: { w: 6, c: "#111111" }, stroke2: { w: 0 }, depth: { d: 12, c: "#111111", angle: 45 }, glow: { b: 0 }, shadow: { on: false } },
+  "Neon": { font: "Yatra One", fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 3, c: "#ff2bd6" }, stroke2: { w: 0 }, glow: { b: 34, c: "#ff2bd6" }, depth: { d: 0 }, shadow: { on: false }, canvas: { bg: "solid", bg1: "#0b0420" }, fl: { start: "spiral", end: "spiral", under: "none", len: 1, thick: 0.9, color: "" } },
+  "आग 🔥": { font: "Gajraj One", fill: { type: "grad", c1: "#fff200", c2: "#ff7a00", c3: "#e00000", angle: 90 }, stroke: { w: 3, c: "#3a0000" }, stroke2: { w: 0 }, glow: { b: 26, c: "#ff6a00" }, depth: { d: 0 }, fl: { start: "hook", end: "swirl", under: "none", len: 1.1, thick: 1, color: "" } },
+  "Insta gradient": { font: "Baloo 2", bold: true, fill: { type: "grad", c1: "#feda75", c2: "#d62976", c3: "#4f5bd5", angle: 20 }, stroke: { w: 0 }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, shadow: { on: true, x: 0, y: 6, blur: 12, c: "#00000088" }, fl: { start: "wave", end: "wave", under: "tail", len: 1, thick: 1, color: "" } },
+  "Shadow pop": { font: "Modak", fill: { type: "solid", c1: "#ffe600" }, stroke: { w: 6, c: "#111111" }, stroke2: { w: 0 }, depth: { d: 12, c: "#111111", angle: 45 }, glow: { b: 0 }, shadow: { on: false }, fl: { start: "curldown", end: "curldown", under: "none", len: 1, thick: 1.2, color: "" } },
   "Calligraphy curl": { font: "Amita", bold: true, fill: { type: "grad", c1: "#ff4f9a", c2: "#c2185b", c3: "", angle: 90 }, stroke: { w: 0 }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, fl: { start: "swirl", end: "curl", under: "tail", len: 1.1, thick: 1, color: "" } },
   "शायरी": { font: "Kalam", bold: true, fill: { type: "solid", c1: "#ffffff" }, stroke: { w: 0 }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, shadow: { on: true, x: 2, y: 4, blur: 10, c: "#000000" }, fl: { start: "drop", end: "drop", under: "none", len: 0.9, thick: 0.8, color: "" } },
-  "Chrome": { font: "Teko", bold: true, fill: { type: "grad", c1: "#ffffff", c2: "#8c8c8c", c3: "#f5f5f5", angle: 90 }, stroke: { w: 3, c: "#222222" }, stroke2: { w: 0 }, depth: { d: 5, c: "#333333", angle: 70 }, glow: { b: 0 } },
-  "बर्फ़ / Ice": { font: "Khand", bold: true, fill: { type: "grad", c1: "#ffffff", c2: "#7fd3ff", c3: "", angle: 90 }, stroke: { w: 3, c: "#0b4f7a" }, stroke2: { w: 0 }, glow: { b: 22, c: "#7fe3ff" }, depth: { d: 0 } },
-  "Vintage": { font: "Kurale", fill: { type: "solid", c1: "#f4e1c1" }, stroke: { w: 3, c: "#6d4c41" }, stroke2: { w: 0 }, depth: { d: 4, c: "#3e2723", angle: 45 }, glow: { b: 0 }, canvas: { bg: "solid", bg1: "#2b1d16" } },
-  "Rainbow": { font: "Bakbak One", fill: { type: "grad", c1: "#ff3b30", c2: "#34c759", c3: "#0a84ff", angle: 0 }, stroke: { w: 4, c: "#ffffff" }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 } },
+  "Chrome": { font: "Teko", bold: true, fill: { type: "grad", c1: "#ffffff", c2: "#8c8c8c", c3: "#f5f5f5", angle: 90 }, stroke: { w: 3, c: "#222222" }, stroke2: { w: 0 }, depth: { d: 5, c: "#333333", angle: 70 }, glow: { b: 0 }, fl: { start: "hook", end: "hook", under: "swoosh", len: 1, thick: 1, color: "" } },
+  "बर्फ़ / Ice": { font: "Khand", bold: true, fill: { type: "grad", c1: "#ffffff", c2: "#7fd3ff", c3: "", angle: 90 }, stroke: { w: 3, c: "#0b4f7a" }, stroke2: { w: 0 }, glow: { b: 22, c: "#7fe3ff" }, depth: { d: 0 }, fl: { start: "drop", end: "drop", under: "wave", len: 1, thick: 1, color: "" } },
+  "Vintage": { font: "Kurale", fill: { type: "solid", c1: "#f4e1c1" }, stroke: { w: 3, c: "#6d4c41" }, stroke2: { w: 0 }, depth: { d: 4, c: "#3e2723", angle: 45 }, glow: { b: 0 }, canvas: { bg: "solid", bg1: "#2b1d16" }, fl: { start: "leaf", end: "leaf", under: "double", len: 1, thick: 1, color: "" } },
+  "Rainbow": { font: "Bakbak One", fill: { type: "grad", c1: "#ff3b30", c2: "#34c759", c3: "#0a84ff", angle: 0 }, stroke: { w: 4, c: "#ffffff" }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, fl: { start: "curl", end: "swirl", under: "swoosh", len: 1, thick: 1, color: "" } },
   "Wedding": { font: "Tillana", fill: { type: "grad", c1: "#fff1c1", c2: "#d4a017", c3: "", angle: 90 }, stroke: { w: 0 }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 10, c: "#ffe08a" }, fl: { start: "leaf", end: "leaf", under: "loop", len: 1, thick: 0.9, color: "" } },
-  "Outline": { font: "Sarpanch", bold: true, fill: { type: "none" }, stroke: { w: 4, c: "#ffffff" }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, shadow: { on: false } },
+  "Outline": { font: "Rozha One", bold: false, fill: { type: "none" }, stroke: { w: 6, c: "#ffffff" }, stroke2: { w: 0 }, depth: { d: 0 }, glow: { b: 0 }, shadow: { on: false }, fl: { start: "spiral", end: "curl", under: "none", len: 1, thick: 1, color: "" } },
 };
 
 // ---------- copy-paste stylish text ----------
@@ -240,6 +240,20 @@ const css = `
 .fst-f label.c{flex-direction:row;align-items:center;justify-content:space-between}
 .fst-f input[type=color]{width:44px;height:28px;padding:0;border:0;background:none}
 .fst-pre{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.6rem}
+.fst-galhd{margin:.1rem 0 .45rem}
+.fst-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.5rem;margin-bottom:1rem}
+@media(max-width:700px){.fst-gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:.4rem}.fst-gc{flex:0 0 46%;scroll-snap-align:start}}
+.fst-gc{display:flex;flex-direction:column;gap:.25rem;align-items:stretch;padding:.3rem;border-radius:12px;border:2px solid var(--fst-line);background:repeating-conic-gradient(#1a2130 0 25%,#222b3c 0 50%) 50%/14px 14px;color:inherit;cursor:pointer;font-size:.75rem}
+.fst-gc canvas{width:100%;height:auto;aspect-ratio:300/140}
+.fst-gc.on{border-color:var(--accent,#7c5cff)}
+.fst-flb{display:flex;flex-wrap:wrap;gap:.3rem}
+.fst-flb button{border:1px solid var(--fst-line);background:transparent;color:inherit;border-radius:9px;padding:.3rem .55rem;cursor:pointer;font-size:.8rem}
+.fst-flb button.on{background:var(--accent,#7c5cff);border-color:transparent;color:#fff}
+.fst-flbox{border-color:color-mix(in srgb,var(--accent,#7c5cff) 60%,transparent)!important}
+.fst-ai{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.55rem;border:1px dashed var(--fst-line);border-radius:10px}
+.fst-ai-res{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:.4rem;width:100%}
+.fst-ai-res button{white-space:pre-line;text-align:left;border:1px solid var(--fst-line);background:transparent;color:inherit;border-radius:10px;padding:.45rem .6rem;cursor:pointer;font-size:.92rem;line-height:1.45}
+@media(max-width:700px){.fst-intro{display:none}.fst-prev{min-height:180px;position:static}}
 .fst-fancy{display:grid;gap:.4rem}
 .fst-fancy div{display:flex;gap:.5rem;align-items:center;border:1px solid var(--fst-line);border-radius:10px;padding:.45rem .6rem;min-width:0}
 .fst-fancy span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:1.05rem}
@@ -250,7 +264,7 @@ const css = `
 
 export async function mount(root, ctx, opts = {}) {
   const { api, esc, toast } = ctx;
-  F = { root, ctx, opts, tab: opts.tab || "fonts", text: opts.text || "", script: "all", cat: "", q: "", d: DEF(), translit: true, sug: null, cat0: null, bgImg: null, timer: 0 };
+  F = { root, ctx, opts, tab: opts.tab || "design", ai: null, preset: "", text: opts.text || "", script: "all", cat: "", q: "", d: DEF(), translit: true, sug: null, cat0: null, bgImg: null, timer: 0 };
   try { const saved = JSON.parse(localStorage.getItem("vfs_last") || "null"); if (saved) { F.d = { ...F.d, ...saved, canvas: { ...F.d.canvas, ...(saved.canvas || {}), img: null } }; } } catch { /* ignore */ }
   root.innerHTML = `<style>${css}</style><div class="fst"><p class="muted small">लोड हो रहा है…</p></div>`;
   try { F.cat0 = await loadCatalog(api); } catch (e) { root.innerHTML = `<p>${esc(e.message)}</p>`; return; }
@@ -269,9 +283,13 @@ function sampleFor(f) { const t = F.text.trim(); if (t) { if (f.script === "en" 
 function draw() {
   const { esc } = F.ctx; const r = F.root;
   r.innerHTML = `<style>${css}</style><div class="fst">
-    ${F.opts.inEditor ? "" : `<p class="small muted" style="margin:0 0 .6rem">अपना नाम, शायरी या title लिखें — ${F.cat0.fonts.length} free Hindi + English fonts में तुरंत देखें, फिर सजाकर PNG / sticker बनाएँ। ये सारे fonts video editor के text और captions में भी मिलते हैं।</p>`}
+    ${F.opts.inEditor ? "" : `<p class="small muted fst-intro" style="margin:0 0 .6rem">अपना नाम, शायरी या title लिखें — ${F.cat0.fonts.length} free Hindi + English fonts में तुरंत देखें, फिर सजाकर PNG / sticker बनाएँ। ये सारे fonts video editor के text और captions में भी मिलते हैं।</p>`}
     <div class="fst-top"><textarea class="fst-in" id="fst-text" rows="2" placeholder="यहाँ लिखें… (Hinglish में लिखें तो अपने-आप हिंदी — जैसे “namaste dosto”)">${esc(F.text)}</textarea>
-      <div class="fst-row"><label class="small"><input type="checkbox" id="fst-tl" ${F.translit ? "checked" : ""}> ✍ English अक्षरों से हिंदी (space दबाते ही)</label><button class="btn small quiet" id="fst-tlall">पूरा हिंदी में बदलो</button><div class="fst-sug" id="fst-sug"></div></div></div>
+      <div class="fst-row"><label class="small"><input type="checkbox" id="fst-tl" ${F.translit ? "checked" : ""}> ✍ English अक्षरों से हिंदी (space दबाते ही)</label><button class="btn small quiet" id="fst-tlall">पूरा हिंदी में बदलो</button><button class="btn small" id="fst-aiopen">🤖 AI से text लिखवाएँ</button><div class="fst-sug" id="fst-sug"></div></div>
+      ${F.ai ? `<div class="fst-ai"><select id="fst-aik">${[["shayari", "शायरी"], ["quote", "Motivational quote"], ["title", "Title / Heading"], ["name", "नाम + tagline"], ["caption", "Caption"], ["wish", "Wish / बधाई"], ["bhakti", "भक्ति"], ["attitude", "Attitude / Status"]].map(([k, l]) => `<option value="${k}" ${F.ai.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <select id="fst-ail">${[["hi", "हिंदी"], ["en", "English"], ["hinglish", "Hinglish"]].map(([k, l]) => `<option value="${k}" ${F.ai.lang === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <input id="fst-ait" placeholder="किस बारे में — जैसे “दोस्ती”, “माँ”, “Diwali”, “Prashant”" value="${esc(F.ai.topic || "")}" style="flex:1;min-width:160px"><button class="btn small primary" id="fst-aigo" ${F.ai.busy ? "disabled" : ""}>${F.ai.busy ? "लिख रहा है…" : "लिखो"}</button>
+        ${F.ai.items?.length ? `<div class="fst-ai-res">${F.ai.items.map((t, i) => `<button data-aipick="${i}">${esc(t)}</button>`).join("")}</div>` : ""}</div>` : ""}</div>
     <div class="fst-tabs">${[["fonts", "🅰 सारे fonts"], ["design", "🎨 Design करें"], ["fancy", "✨ Stylish text (copy)"]].map(([k, l]) => `<button data-ftab="${k}" class="${F.tab === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <div id="fst-body">${F.tab === "fonts" ? gridHtml() : F.tab === "design" ? designHtml() : fancyHtml()}</div></div>`;
   bind();
@@ -296,18 +314,22 @@ function designHtml() {
   const sel = (path, l, opts) => `<label><span>${l}</span><select data-fk="${path}">${opts.map(([v, t]) => `<option value="${v}" ${String(get(path)) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
   const hi = fl.filter((f) => f.script === "hi"), en = fl.filter((f) => f.script === "en"), own = fl.filter((f) => f.script === "own");
   const fontSel = `<label style="grid-column:1/-1"><span>Font</span><select data-fk="font">${[["हिंदी + English", hi], ["English", en], ["मेरे fonts", own]].filter(([, a]) => a.length).map(([g, a]) => `<optgroup label="${g}">${a.map((f) => `<option ${f.family === d.font ? "selected" : ""}>${esc(f.family)}</option>`).join("")}</optgroup>`).join("")}</select></label>`;
-  return `<div class="fst-pre">${Object.keys(PRESETS).map((k) => `<button class="btn small quiet" data-fpre="${esc(k)}">${esc(k)}</button>`).join("")}</div>
+  const flBtns = (path, list) => `<div class="fst-flb">${list.map(([v, t]) => `<button data-flset="${path}" data-v="${v}" class="${get(path) === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  return `<div class="fst-galhd"><b>✨ आपके text के तैयार designs</b> <span class="small muted">— एक tap करें, फिर नीचे बदलें</span></div>
+  <div class="fst-gal" id="fst-gal">${Object.keys(PRESETS).map((k) => `<button class="fst-gc ${F.preset === k ? "on" : ""}" data-fpre="${esc(k)}"><canvas data-gal="${esc(k)}" width="300" height="140"></canvas><span>${esc(k)}</span></button>`).join("")}</div>
   <div class="fst-d"><div class="fst-prev" id="fst-prev"><canvas id="fst-cv"></canvas></div>
   <div class="fst-ctl">
+    <details open class="fst-flbox"><summary>✒ Curve वाले सिरे (शब्द के दोनों तरफ़ घूमी लकीर)</summary>
+      <p class="small muted" style="margin:.35rem 0">शुरू (बाएँ)</p>${flBtns("fl.start", FLOURISH)}
+      <p class="small muted" style="margin:.5rem 0 .35rem">आख़िर (दाएँ)</p>${flBtns("fl.end", FLOURISH)}
+      <p class="small muted" style="margin:.5rem 0 .35rem">नीचे की सजावट</p>${flBtns("fl.under", UNDER)}
+      <div class="fst-f">${num("fl.len", "लंबाई", 0.4, 2.2, 0.05)}${num("fl.thick", "मोटाई", 0.3, 2, 0.05)}<label class="c"><span>अलग रंग <input type="checkbox" data-flc ${d.fl.color ? "checked" : ""}></span><input type="color" data-fk="fl.color" value="${esc(d.fl.color || "#ffffff")}" ${d.fl.color ? "" : "disabled"}></label></div></details>
     <details open><summary>Font और आकार</summary><div class="fst-f">${fontSel}
       <label class="c"><span>Bold</span><input type="checkbox" data-fk="bold" ${d.bold ? "checked" : ""}></label>
       ${sel("align", "Line alignment", [["center", "बीच"], ["left", "बाएँ"], ["right", "दाएँ"]])}
       ${num("spacing", "अक्षरों की दूरी", -20, 80, 1)}${num("lineh", "Line की दूरी", 0.8, 2, 0.05)}${num("curve", "मोड़ (arc)", -100, 100, 1)}</div></details>
     <details open><summary>रंग</summary><div class="fst-f">${sel("fill.type", "भराव", [["solid", "एक रंग"], ["grad", "Gradient"], ["none", "खाली (सिर्फ़ outline)"]])}
       ${col("fill.c1", "रंग 1")}${d.fill.type === "grad" ? `${col("fill.c2", "रंग 2")}<label class="c"><span>रंग 3 <input type="checkbox" data-f3 ${d.fill.c3 ? "checked" : ""}></span><input type="color" data-fk="fill.c3" value="${esc(d.fill.c3 || "#ffffff")}" ${d.fill.c3 ? "" : "disabled"}></label>${num("fill.angle", "दिशा °", 0, 360, 5)}` : ""}</div></details>
-    <details open><summary>✒ सजावटी सिरे (curl / swash)</summary><p class="small muted" style="margin:.3rem 0 0">शब्द की शिरोरेखा अपने-आप पहचानकर उसके दोनों सिरों से घूमी हुई लकीर निकलती है — calligraphy जैसा।</p><div class="fst-f">
-      ${sel("fl.start", "शुरू (बाएँ)", FLOURISH)}${sel("fl.end", "आख़िर (दाएँ)", FLOURISH)}${sel("fl.under", "नीचे की सजावट", UNDER)}
-      ${num("fl.len", "लंबाई", 0.4, 2.2, 0.05)}${num("fl.thick", "मोटाई", 0.3, 2, 0.05)}<label class="c"><span>अलग रंग <input type="checkbox" data-flc ${d.fl.color ? "checked" : ""}></span><input type="color" data-fk="fl.color" value="${esc(d.fl.color || "#ffffff")}" ${d.fl.color ? "" : "disabled"}></label></div></details>
     <details><summary>Outline · 3D · Shadow · Glow</summary><div class="fst-f">
       ${num("stroke.w", "Outline", 0, 24, 1)}${col("stroke.c", "Outline रंग")}${num("stroke2.w", "दूसरी outline", 0, 30, 1)}${col("stroke2.c", "उसका रंग")}
       ${num("depth.d", "3D गहराई", 0, 40, 1)}${col("depth.c", "3D रंग")}${num("depth.angle", "3D दिशा °", 0, 360, 5)}
@@ -326,6 +348,27 @@ function fancyHtml() {
   return `<p class="small muted">ये Unicode अक्षर हैं — Instagram bio, WhatsApp, YouTube title में copy-paste करें, कोई font install नहीं करना।${lat ? "" : " (English अक्षरों के style सिर्फ़ English पर लगते हैं; हिंदी पर नीचे वाली सजावट लगती है।)"}</p>
     <h4 style="margin:.6rem 0 .3rem">सजावट — हिंदी या English किसी पर भी</h4><div class="fst-fancy">${FRAMES.map((f) => row("Frame", f.replace("{}", t))).join("")}</div>
     ${lat ? `<h4 style="margin:.9rem 0 .3rem">English styles</h4><div class="fst-fancy">${EN_STYLES.map(([n, fn]) => row(n, fn(t))).join("")}</div>` : ""}`;
+}
+
+function presetDesign(name, canvas) {
+  const p = PRESETS[name]; const base = DEF(); const d = { ...base, canvas: { ...(canvas || base.canvas) } };
+  for (const [k, v] of Object.entries(p)) d[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...base[k], ...v } : v;
+  if (p.canvas) d.canvas = { ...d.canvas, ...p.canvas }; return d;
+}
+
+// every style, drawn with the user's own text — tap one to start from it
+let galSeq = 0;
+async function renderGallery() {
+  const box = $("#fst-gal", F.root); if (!box) return; const seq = ++galSeq; const text = F.text.trim() ? F.text.trim().split("\n").slice(0, 2).join("\n") : SAMPLE.hi;
+  for (const cv of $$("canvas[data-gal]", box)) {
+    const d = presetDesign(cv.dataset.gal); d.canvas.preset = "sticker";
+    try { await document.fonts.load(`${d.bold ? 700 : 400} 80px "${d.font}"`, text); } catch { /* fallback */ }
+    if (seq !== galSeq || !F) return;
+    const layer = renderLayer(d, text); const W = cv.width, H = cv.height; const g = cv.getContext("2d"); g.clearRect(0, 0, W, H);
+    if (d.canvas.bg === "solid") { g.fillStyle = d.canvas.bg1; g.fillRect(0, 0, W, H); }
+    const k = Math.min((W - 16) / layer.width, (H - 12) / layer.height); g.drawImage(layer, (W - layer.width * k) / 2, (H - layer.height * k) / 2, layer.width * k, layer.height * k);
+    await new Promise((res) => setTimeout(res, 0));
+  }
 }
 
 // path helpers for nested design keys
@@ -376,12 +419,20 @@ function bind() {
     } catch { /* offline — keep typing */ }
   };
   $("#fst-tl", r).onchange = (e) => { F.translit = e.target.checked; };
+  $("#fst-aiopen", r).onclick = () => { F.ai = F.ai ? null : { kind: "shayari", lang: "hi", topic: "", items: [] }; draw(); };
+  if (F.ai) {
+    $("#fst-aik", r).onchange = (e) => (F.ai.kind = e.target.value); $("#fst-ail", r).onchange = (e) => (F.ai.lang = e.target.value); $("#fst-ait", r).oninput = (e) => (F.ai.topic = e.target.value);
+    $("#fst-aigo", r).onclick = async () => { F.ai.busy = true; draw();
+      try { const res = await F.ctx.api("POST", "/fonts/write", { kind: F.ai.kind, lang: F.ai.lang, topic: F.ai.topic }); F.ai.items = res.items; } catch (e) { toast(e.message, 7000); }
+      F.ai.busy = false; draw(); };
+    $$("[data-aipick]", r).forEach((b) => (b.onclick = () => { F.text = F.ai.items[+b.dataset.aipick]; F.ai = null; if (F.tab === "fonts") F.tab = "design"; draw(); }));
+  }
   $("#fst-tlall", r).onclick = async () => { if (!/[A-Za-z]/.test(F.text)) return toast("English अक्षरों में कुछ लिखें — जैसे “namaste dosto”"); try { const res = await translitAll(F.text); ta.value = F.text = res.text; refreshText(); if (!res.online) toast("Internet से suggestion नहीं मिले — अंदाज़े से बदला है, जाँच लें", 6000); } catch (e) { toast(e.message); } };
   if (F.tab === "fonts") bindGrid(); else if (F.tab === "design") bindDesign(); else bindFancy();
 }
 function refreshText() {
   if (F.tab === "fonts") { $$("[data-lazy]", F.root).forEach((el) => { const f = fonts().find((x) => x.family === el.dataset.lazy); el.textContent = sampleFor(f || {}); }); }
-  else if (F.tab === "design") schedule();
+  else if (F.tab === "design") { schedule(); clearTimeout(F.gt); F.gt = setTimeout(renderGallery, 450); }
   else { const b = $("#fst-body", F.root); b.innerHTML = fancyHtml(); bindFancy(); }
 }
 function bindGrid() {
@@ -404,9 +455,9 @@ function bindDesign() {
   });
   const f3 = $("[data-f3]", r); if (f3) f3.onchange = () => { F.d.fill.c3 = f3.checked ? "#ffffff" : ""; save(); draw(); };
   const flc = $("[data-flc]", r); if (flc) flc.onchange = () => { F.d.fl.color = flc.checked ? "#ffffff" : ""; save(); draw(); };
-  $$("[data-fpre]", r).forEach((b) => (b.onclick = () => { const p = PRESETS[b.dataset.fpre]; const base = DEF(); const d = { ...base, canvas: F.d.canvas };
-    for (const [k, v] of Object.entries(p)) d[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...base[k], ...v } : v;
-    if (p.canvas) d.canvas = { ...F.d.canvas, ...p.canvas }; if (!p.fl) d.fl = { ...base.fl, end: "none" }; F.d = d; save(); draw(); }));
+  $$("[data-fpre]", r).forEach((b) => (b.onclick = () => { F.d = presetDesign(b.dataset.fpre, F.d.canvas); F.preset = b.dataset.fpre; save(); draw(); }));
+  $$("[data-flset]", r).forEach((b) => (b.onclick = () => { set(b.dataset.flset, b.dataset.v); $$(`[data-flset="${b.dataset.flset}"]`, r).forEach((x) => x.classList.toggle("on", x === b)); schedule(); }));
+  setTimeout(renderGallery, 50);
   const bi = $("#fst-bgimg", r); if (bi) bi.onchange = () => { const f = bi.files[0]; if (!f) return; const img = new Image(); img.onload = () => { F.bgImg = img; schedule(); }; img.src = URL.createObjectURL(f); };
   $("#fst-reset", r).onclick = () => { F.d = DEF(); save(); draw(); };
   $("#fst-png", r).onclick = async () => { const b = await exportBlob(); if (!b) return; const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = (F.text.trim().split("\n")[0] || "stylish-text").slice(0, 40) + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };

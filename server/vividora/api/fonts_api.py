@@ -163,8 +163,45 @@ async def font_translit(request: Request, user: dict):
     return ok(await run_in_threadpool(translit, text, lang))
 
 
+WRITE_KINDS = {"shayari": "a 2–4 line Hindi shayari (Urdu-Hindi poetic couplet style)", "quote": "a short motivational quote",
+               "title": "a catchy short title / heading for a video or poster (2–5 words)", "name": "a stylish way to write a name with a short tagline",
+               "caption": "a short Instagram caption", "wish": "a short wish / greeting (birthday, festival, anniversary)",
+               "bhakti": "a short devotional line (bhakti)", "attitude": "a short attitude / status line"}
+
+
+def write_texts(kind: str, topic: str, lang: str = "hi", n: int = 6) -> list[str]:
+    from ..engine import llm
+    if not llm.available():
+        raise ApiError(409, "AI से लिखवाने के लिए Gemini / Claude key चाहिए — Settings → API & Keys")
+    want = WRITE_KINDS.get(kind, WRITE_KINDS["shayari"])
+    language = {"hi": "Hindi in Devanagari script", "en": "English", "hinglish": "Hinglish (Hindi in Latin letters)"}.get(lang, "Hindi in Devanagari script")
+    r = llm.ask_json(f"Write {n} different ORIGINAL options of {want}" + (f" about: {topic[:200]}" if topic.strip() else "") +
+                     f". Language: {language}. Each option must be short enough to look good as stylish text on an image "
+                     "(max 4 lines, max 70 characters per line, use line breaks between lines). No hashtags, no emojis, nothing copied from famous songs. "
+                     'Return JSON {"items": ["…", "…"]}', max_tokens=900, cache=False)
+    items = (r or {}).get("items") if isinstance(r, dict) else None
+    out = []
+    for it in items or []:
+        t = "\n".join(ln.strip() for ln in str(it).replace("\r", "").split("\n") if ln.strip())[:300]
+        if t and t not in out:
+            out.append(t)
+    if not out:
+        raise ApiError(502, "AI से text नहीं आया — दोबारा कोशिश करें")
+    return out[:n]
+
+
+@require("editor")
+async def font_write(request: Request, user: dict):
+    """POST {kind, topic, lang} → {"items": [6 short texts]} for the Font Studio."""
+    rate_limit(request, "fontwrite", 30)
+    d = json.loads(await request.body() or b"{}")
+    items = await run_in_threadpool(write_texts, str(d.get("kind") or "shayari"), str(d.get("topic") or ""), str(d.get("lang") or "hi"))
+    return ok({"items": items})
+
+
 routes = [
     Route("/fonts/catalog", font_catalog),
     Route("/fonts/f/{name}", font_file),
     Route("/fonts/translit", font_translit),
+    Route("/fonts/write", font_write, methods=["POST"]),
 ]

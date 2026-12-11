@@ -78,6 +78,21 @@ def main():
         assert "Rozha One" in pr["fonts"] and "Pacifico" in pr["fonts"] and pr["fonts"].index("Rozha One") < pr["fonts"].index("Pacifico")
         assert c.get("/api/fonts/translit?text=", headers=h).json()["text"] == ""
         assert c.get("/api/fonts/translit?text=" + "+".join(["a"] * 61), headers=h).status_code == 422
+        # AI text writer
+        from vividora.engine import llm
+        orig = (llm.available, llm.ask_json)
+        llm.available = lambda: None
+        assert c.post("/api/fonts/write", headers=h, json={"kind": "shayari"}).status_code == 409
+        seen = {}
+        llm.available = lambda: "gemini"
+        def fake(prompt, **kw):
+            seen["p"] = prompt
+            return {"items": ["दोस्ती का रिश्ता\n  सबसे प्यारा  ", "दोस्ती का रिश्ता\nसबसे प्यारा", "", "यारी है ईमान"]}
+        llm.ask_json = fake
+        r = c.post("/api/fonts/write", headers=h, json={"kind": "shayari", "topic": "दोस्ती", "lang": "hi"})
+        assert r.status_code == 200 and r.json()["items"] == ["दोस्ती का रिश्ता\nसबसे प्यारा", "यारी है ईमान"], r.text
+        assert "दोस्ती" in seen["p"] and "Devanagari" in seen["p"]
+        llm.available, llm.ask_json = orig
     print("PASS api")
     print("ALL PASS")
 
