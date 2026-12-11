@@ -15,7 +15,7 @@ from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
 from .. import db, service, storage
@@ -1068,6 +1068,44 @@ async def worker_file(request: Request):
     return FileResponse(path, media_type=item["mime"] or "application/octet-stream")
 
 
+
+@require("editor")
+async def shape_preview(request: Request, user: dict):
+    """POST a shape spec → small PNG (live preview while the shape is being designed)."""
+    from ..engine import shapes
+    spec = json.loads(await request.body() or b"{}")
+    def work():
+        import io
+        buf = io.BytesIO()
+        shapes.render(spec, 320).save(buf, "PNG")
+        return buf.getvalue()
+    return Response(await run_in_threadpool(work), media_type="image/png", headers={"cache-control": "no-store"})
+
+
+@require("editor")
+async def shape_create(request: Request, user: dict):
+    """POST {spec, name, scope} → the shape saved in the library as a transparent PNG sticker."""
+    import tempfile
+    from ..engine import shapes
+    from .teams_api import check_scope
+    data = json.loads(await request.body() or b"{}")
+    spec = data.get("spec") or {}
+    scope = check_scope(user, data.get("scope"))
+    name = (str(data.get("name") or "").strip() or f"Shape · {shapes.clean(spec)['shape']}")[:80]
+    def work():
+        with tempfile.TemporaryDirectory() as td:
+            f = shapes.save(spec, Path(td) / (storage.safe_name(name, "shape") + ".png"), 1024)
+            from .. import saas
+            saas.check_storage(db.conn(), user["workspace_id"], f.stat().st_size)
+            item = _add_file(user["workspace_id"], user["id"], "sticker", f, name=name, tags="shape,made",
+                             source="shape", license="own", move=True, scope=scope)
+            item["meta"] = {**(item.get("meta") or {}), "shape": shapes.clean(spec)}
+            with db.tx() as c:
+                db.update(c, "library", item["id"], {"meta": item["meta"]})
+            return item
+    item = await run_in_threadpool(work)
+    return ok(_view(item), 201)
+
 routes = [
     Route("/library/starter", starter, methods=["POST"]),
     Route("/library/import-sfx-dir", import_sfx_dir, methods=["POST"]),
@@ -1077,6 +1115,8 @@ routes = [
     Route("/library/import-playlist", import_playlist, methods=["POST"]),
     Route("/library/analyze-music", analyze_music, methods=["POST"]),
     Route("/library/music-filters", music_filters),
+    Route("/library/shape/preview", shape_preview, methods=["POST"]),
+    Route("/library/shape", shape_create, methods=["POST"]),
     Route("/library", list_items),
     Route("/library", upload, methods=["PUT"]),
     Route("/library/{item_id}", rename, methods=["PATCH"]),

@@ -1274,8 +1274,8 @@ function libraryView() {
   const counts = Object.fromEntries(LIBCATS.map(([k, , c]) => [k, all.filter((x) => !c || ((!c.kind || x.kind === c.kind) && (!c.tag || (`,${x.tags},`).includes(`,${c.tag},`)) && (!c.source || x.source === c.source))).length]));
   return `<div class="pghead"><h1>Library</h1><span class="row">${S.user.role === "admin" ? `<button class="btn small quiet" id="lib-starter" title="Starter pack के जो items नहीं हैं, उन्हें फिर से जोड़ें">Starter pack फिर जोड़ें</button>` : ""}${canEdit ? `<label class="btn small primary">Upload करें<input type="file" id="lib-up" multiple hidden></label>` : ""}</span></div>
     <p class="muted small">हर project और Autopilot यहीं से music, SFX, stickers, frames और LUTs लेता है। सब free और licence-safe है — हर item पर उसका licence लिखा है। Starter pack Vividora का अपना है (CC0), साथ में Noto Emoji (Apache) और Simple Icons (CC0)।</p>
-    <div class="libtabs"><button class="${S.libMode !== "web" && S.libMode !== "trending" ? "on" : ""}" data-lm="mine">मेरी library (${all.length})</button><button class="${S.libMode === "web" ? "on" : ""}" data-lm="web">Free online खोजें</button><button class="${S.libMode === "trending" ? "on" : ""}" data-lm="trending">Trending Music</button></div>
-    ${S.libMode === "web" ? libWebView() : S.libMode === "trending" ? libTrendingView() : `<div class="libbar"><input id="lib-q" placeholder="खोजें — जैसे fire, subscribe, whoosh, frame" value="${esc(S.libQ || "")}">
+    <div class="libtabs"><button class="${!["web", "trending", "shapes"].includes(S.libMode) ? "on" : ""}" data-lm="mine">मेरी library (${all.length})</button><button class="${S.libMode === "web" ? "on" : ""}" data-lm="web">Free online खोजें</button><button class="${S.libMode === "trending" ? "on" : ""}" data-lm="trending">Trending Music</button>${canEdit ? `<button class="${S.libMode === "shapes" ? "on" : ""}" data-lm="shapes">◆ Shapes बनाएँ</button>` : ""}</div>
+    ${S.libMode === "web" ? libWebView() : S.libMode === "trending" ? libTrendingView() : S.libMode === "shapes" ? libShapesView() : `<div class="libbar"><input id="lib-q" placeholder="खोजें — जैसे fire, subscribe, whoosh, frame" value="${esc(S.libQ || "")}">
       ${canEdit ? `<select id="lib-upkind" title="Upload किस category में हो">${["music", "sfx", "sticker", "image", "broll", "frame", "logo", "lut", "voice"].map((k) => `<option ${S.libUpKind === k ? "selected" : ""}>${k}</option>`).join("")}</select>` : ""}</div>
     <div class="libcats libscopes"><button class="${!S.libScope ? "on" : ""}" data-lscope="">📚 सब folders</button>${libScopes().map((sc) => `<button class="${S.libScope === sc.id ? "on" : ""}" data-lscope="${esc(sc.id)}">${esc(sc.label)} <i>${all.filter((x) => (x.scope || "ws") === sc.id).length}</i></button>`).join("")}
       ${canEdit ? `<span class="small muted" style="align-self:center;margin-left:.4rem">Upload जाएगा: <b>${esc(libScopeLabel(libUpScope()))}</b></span>` : ""}</div>
@@ -1300,6 +1300,78 @@ function libTrendingView() {
       <div class="lbody"><b title="${esc(x.title)}">${esc(x.title)}</b><span class="small muted">${esc(x.artist || "")} · ${x.duration ? fmt(x.duration) : ""}</span></div>
       <button class="btn small" data-text="${i}">Extract Audio</button></div>`).join("") || `<p class="muted small">"Trending लोड करें" दबाएँ।</p>`}</div>`;
 }
+const SHAPE_KINDS = [["rect", "▭", "Box"], ["rounded", "▢", "Rounded"], ["pill", "⬭", "Pill"], ["circle", "●", "Circle"], ["ring", "◯", "Ring"], ["triangle", "▲", "Triangle"],
+  ["star", "★", "Star"], ["polygon", "⬢", "Polygon"], ["heart", "♥", "Heart"], ["arrow", "➜", "Arrow"], ["bubble", "💬", "Bubble"], ["burst", "✸", "Burst"]];
+const SHAPE_PRESETS = {
+  "Subscribe बटन": { shape: "pill", w: 640, h: 170, fill: "solid", color1: "#e53935", text: "SUBSCRIBE", shadow: 0.5 },
+  "Sale burst": { shape: "burst", w: 420, h: 420, fill: "radial", color1: "#ffea00", color2: "#ff3d00", text: "SALE", points: 8, outline: 0.02, outline_color: "#ffffff" },
+  "Speech bubble": { shape: "bubble", w: 520, h: 330, fill: "solid", color1: "#ffffff", outline: 0.02, outline_color: "#111111", text: "Wow!", text_color: "#111111" },
+  "Like ♥": { shape: "heart", w: 400, h: 380, fill: "linear", color1: "#ff1744", color2: "#ff80ab", glow: 0.5, glow_color: "#ff4081" },
+  "Lower third": { shape: "rounded", w: 900, h: 160, fill: "linear", angle: 0, color1: "#1e88e5", color2: "#7c4dff", radius: 0.3, text: "आपका नाम", text_size: 0.42, shadow: 0.4 },
+  "Neon ring": { shape: "ring", w: 400, h: 400, fill: "solid", color1: "#00e5ff", inner: 0.4, glow: 0.8, glow_color: "#00e5ff" },
+  "Gold star": { shape: "star", w: 400, h: 400, fill: "linear", color1: "#ffd54f", color2: "#ff8f00", outline: 0.025, outline_color: "#3e2723", shadow: 0.5 },
+  "Arrow": { shape: "arrow", w: 500, h: 220, fill: "linear", color1: "#00c853", color2: "#64dd17", shadow: 0.5 },
+};
+function shapeSpec() { return S.shape || (S.shape = { shape: "rounded", w: 600, h: 400, fill: "linear", color1: "#ff3d71", color2: "#ffb300", angle: 45, radius: 0.18, points: 5, inner: 0.45, sides: 6, outline: 0, outline_color: "#ffffff", shadow: 0.4, shadow_color: "#000000", glow: 0, glow_color: "#ffffff", rotate: 0, text: "", text_color: "#ffffff", text_size: 0.28 }); }
+function libShapesView() {
+  const sp = shapeSpec();
+  const rng = (k, l, min, max, step) => `<label class="shpm-f"><span>${l} <i data-shv="${k}">${sp[k]}</i></span><input type="range" data-shp="${k}" min="${min}" max="${max}" step="${step}" value="${sp[k]}"></label>`;
+  const col = (k, l) => `<label class="shpm-f shpm-c"><span>${l}</span><input type="color" data-shp="${k}" value="${esc(sp[k])}"></label>`;
+  const has = (...k) => k.includes(sp.shape);
+  return `<style>.shpm{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,380px);gap:1rem;align-items:start}@media(max-width:760px){.shpm{grid-template-columns:1fr}}
+    .shpm-prev{position:sticky;top:.5rem;border-radius:12px;min-height:280px;display:grid;place-items:center;background:repeating-conic-gradient(#1a2130 0 25%,#222b3b 0 50%) 50%/16px 16px;padding:1rem}.shpm-prev img{max-width:100%;max-height:340px}
+    .shpm-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:.4rem}.shpm-kinds button{display:flex;flex-direction:column;align-items:center;gap:.15rem;padding:.45rem .2rem;border-radius:10px;border:1px solid var(--line,#2a3345);background:transparent;color:inherit;cursor:pointer;font-size:.72rem}.shpm-kinds button b{font-size:1.4rem;line-height:1}.shpm-kinds button.on{border-color:var(--accent,#7c5cff);background:color-mix(in srgb,var(--accent,#7c5cff) 18%,transparent)}
+    .shpm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:.55rem .9rem;margin-top:.8rem}.shpm-f{display:flex;flex-direction:column;gap:.2rem;font-size:.78rem}.shpm-f i{font-style:normal;opacity:.7}.shpm-c{flex-direction:row;align-items:center;justify-content:space-between}.shpm-c input{width:46px;height:28px;padding:0;border:0;background:none}
+    .shpm-pre{display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0 .8rem}</style>
+  <p class="small muted">अपने shapes बनाइए — gradient, outline, shadow, glow, text के साथ। बना shape <b>sticker</b> बनकर Library में आता है और editor में किसी भी sticker की तरह लग जाता है (animation, mask, keyframes सब चलते हैं)।</p>
+  <div class="shpm-pre">${Object.keys(SHAPE_PRESETS).map((k) => `<button class="btn small quiet" data-shpre="${esc(k)}">${esc(k)}</button>`).join("")}</div>
+  <div class="shpm"><div>
+    <div class="shpm-kinds">${SHAPE_KINDS.map(([k, ic, l]) => `<button class="${sp.shape === k ? "on" : ""}" data-shk="${k}"><b>${ic}</b>${l}</button>`).join("")}</div>
+    <div class="shpm-grid">
+      <label class="shpm-f"><span>Fill</span><select data-shp="fill">${[["solid", "एक रंग"], ["linear", "Gradient — सीधा"], ["radial", "Gradient — गोल"], ["none", "सिर्फ़ outline"]].map(([v, l]) => `<option value="${v}" ${sp.fill === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${col("color1", "रंग 1")}${sp.fill === "linear" || sp.fill === "radial" ? col("color2", "रंग 2") : ""}
+      ${sp.fill === "linear" ? rng("angle", "Gradient angle °", 0, 360, 5) : ""}
+      ${rng("w", "चौड़ाई px", 40, 1024, 10)}${rng("h", "ऊँचाई px", 40, 1024, 10)}
+      ${has("rounded", "bubble") ? rng("radius", "कोने गोल", 0, 0.5, 0.01) : ""}
+      ${has("star", "burst") ? rng("points", "नोक", 3, 16, 1) : ""}${has("star", "ring") ? rng("inner", has("ring") ? "छल्ले की मोटाई" : "अंदर का घेरा", 0.1, 0.9, 0.01) : ""}
+      ${has("polygon") ? rng("sides", "भुजाएँ", 3, 12, 1) : ""}
+      ${rng("outline", "Outline मोटाई", 0, 0.08, 0.005)}${col("outline_color", "Outline रंग")}
+      ${rng("shadow", "Shadow", 0, 1, 0.05)}${col("shadow_color", "Shadow रंग")}
+      ${rng("glow", "Glow", 0, 1, 0.05)}${col("glow_color", "Glow रंग")}
+      ${rng("rotate", "घुमाएँ °", -180, 180, 1)}
+      <label class="shpm-f"><span>Text (ख़ाली भी चलेगा)</span><input data-shp="text" value="${esc(sp.text || "")}" maxlength="40" placeholder="जैसे SUBSCRIBE"></label>
+      ${col("text_color", "Text रंग")}${rng("text_size", "Text size", 0.05, 0.8, 0.01)}
+    </div></div>
+    <div><div class="shpm-prev"><img id="shp-img" alt="shape preview"></div>
+      <div class="row" style="margin-top:.6rem;gap:.4rem"><input id="shp-name" placeholder="नाम — जैसे Red subscribe" value="${esc(S.shapeName || "")}" style="flex:1;min-width:0"><button class="btn primary small" id="shp-save">+ Library में sticker</button></div>
+      <p class="small muted">Folder: <b>${esc(libScopeLabel(libUpScope()))}</b> · असली file 1024px तक, transparent PNG</p></div></div>`;
+}
+let shpTimer = 0, shpUrl = "";
+function shapePreview() {
+  clearTimeout(shpTimer);
+  shpTimer = setTimeout(async () => {
+    const img = $("#shp-img"); if (!img) return;
+    try { const r = await fetch("/api/library/shape/preview", { method: "POST", headers: { authorization: "Bearer " + S.token, "content-type": "application/json" }, body: JSON.stringify(shapeSpec()) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "preview नहीं बना");
+      const u = URL.createObjectURL(await r.blob()); img.src = u; if (shpUrl) URL.revokeObjectURL(shpUrl); shpUrl = u; } catch (e) { toast(e.message); }
+  }, 120);
+}
+function bindShapes() {
+  if (!$("#shp-img")) return;
+  const sp = shapeSpec();
+  document.querySelectorAll("[data-shk]").forEach((b) => (b.onclick = () => { sp.shape = b.dataset.shk; render(); }));
+  document.querySelectorAll("[data-shpre]").forEach((b) => (b.onclick = () => { const pre = SHAPE_PRESETS[b.dataset.shpre]; S.shape = null; Object.assign(shapeSpec(), { shadow: 0, glow: 0, outline: 0, text: "", text_color: "#ffffff", rotate: 0, angle: 45 }, pre); S.shapeName = b.dataset.shpre; render(); }));
+  document.querySelectorAll("[data-shp]").forEach((el) => {
+    const k = el.dataset.shp;
+    el.oninput = () => { sp[k] = el.type === "range" ? +el.value : el.value; const v = document.querySelector(`[data-shv="${k}"]`); if (v) v.textContent = el.value; shapePreview(); };
+    if (el.tagName === "SELECT") el.onchange = () => { sp[k] = el.value; render(); };
+  });
+  const nm = $("#shp-name"); if (nm) nm.oninput = () => (S.shapeName = nm.value);
+  const sv = $("#shp-save"); if (sv) sv.onclick = async () => { sv.disabled = true; sv.textContent = "बन रहा है…";
+    try { await api("POST", "/library/shape", { spec: sp, name: S.shapeName || "", scope: libUpScope() }); toast("Shape sticker Library में जुड़ गया ✓"); load(); } catch (e) { toast(e.message); }
+    sv.disabled = false; sv.textContent = "+ Library में sticker"; };
+  shapePreview();
+}
 let libAudio = null;
 function bindLibrary() {
   document.querySelectorAll("[data-lm]").forEach((b) => (b.onclick = () => { S.libMode = b.dataset.lm; render(); }));
@@ -1317,6 +1389,7 @@ function bindLibrary() {
   const tl = $("#lt-load"); if (tl) tl.onclick = async () => { tl.disabled = true; tl.textContent = "लोड हो रहा है…"; try { S.libTrending = await api("GET", "/library/trending"); } catch (e) { toast(e.message); } render(); };
   document.querySelectorAll("[data-text]").forEach((b) => (b.onclick = async () => { const x = S.libTrending[+b.dataset.text]; if (!x) return; b.disabled = true; b.textContent = "extracting…"; try { await api("POST", "/library/import", { url: x.url, title: x.title, creator: x.artist, kind: "music", source: "youtube-audio", license: "YouTube", page: x.url }); b.textContent = "✓ जुड़ा"; } catch (e) { toast(e.message); b.disabled = false; b.textContent = "Extract Audio"; } }));
   const plBtn = $("#lt-plimp"); if (plBtn) plBtn.onclick = async () => { const u = ($("#lt-pl") || {}).value; if (!u) { toast("playlist URL डालें"); return; } S.ltPl = u; plBtn.disabled = true; plBtn.textContent = "import हो रहा है…"; try { const r = await api("POST", "/library/import-playlist", { url: u }); toast(`${r.imported.length} tracks जुड़े${r.errors.length ? `, ${r.errors.length} failed` : ""}`); load().then(render); } catch (e) { toast(e.message); plBtn.disabled = false; plBtn.textContent = "Playlist Import"; } };
+  bindShapes();
   bindLibCards();
 }
 function bindLibCards() {
