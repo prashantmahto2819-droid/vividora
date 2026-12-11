@@ -154,6 +154,8 @@ def create_app() -> Starlette:
     api_routes += compress_api.routes  # standalone video compressor
     from .api import edit_api
     api_routes += edit_api.routes  # editing over /api/v1 (scripts, n8n, AI agents through tools/vividora_mcp.py)
+    from .api import timelines_api
+    api_routes += timelines_api.routes  # several timelines (versions) in one project
     from .api import stems_api
     api_routes += stems_api.routes  # voice isolation: आवाज़ और music अलग
     from .api import themes_api

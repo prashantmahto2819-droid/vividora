@@ -404,7 +404,7 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
                 label = p.get("label") or f.get("label")
                 up = client.upload(job["id"], f["path"], f["kind"], label)
                 files.append({**f, "label": label, "path": up["path"],
-                              "meta": {**f.get("meta", {}), "title": p.get("title"), "signature": p.get("signature"),
+                              "meta": {**f.get("meta", {}), "title": p.get("title"), "signature": p.get("signature"), "timeline": p.get("timeline"),
                                        **({"qa": qa_info} if qa_info and f is vid else {})}})
             if effects.get("_cutout_missing"):
                 qa_warn = qa_warn + [f"{len(effects['_cutout_missing'])} overlay का cutout अभी नहीं बना — वह पूरा clip दिखा"]

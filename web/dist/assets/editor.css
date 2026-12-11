@@ -729,3 +729,9 @@ svg.kfcurve.thumb { width: 40px !important; height: 30px !important; margin-left
 .trblk .h { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
 .trblk .h.l { left: -3px; } .trblk .h.r { right: -3px; }
 .trblk.fx .h { display: none; }
+
+/* timelines (editor.js openTimelines) */
+.tlsw { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.tlmodal { max-width: 560px; }
+.tllist li { display: flex; align-items: center; gap: .35rem; padding: .45rem .4rem; }
+.tllist li.sel { background: rgba(245,179,1,.08); border-radius: 8px; }

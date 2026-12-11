@@ -877,7 +877,9 @@ def request_render(c, project: dict, settings_in: dict) -> list[dict]:
     else:
         smart_focus = {}
     base_fx = 0.5 if use_smart else float(raw_fx)
-    return [queue.enqueue(c, pid, "render", {"preset": p, "fonts": fonts, "signature": sigs.get(p), "edit_sig": sig,
+    st_tl = (project.get("meta") or {}).get("timelines") or {}
+    tl_name = next((t["name"] for t in st_tl.get("list") or [] if t.get("id") == st_tl.get("active")), None) if len(st_tl.get("list") or []) > 1 else None
+    return [queue.enqueue(c, pid, "render", {"preset": p, "fonts": fonts, "signature": sigs.get(p), "edit_sig": sig, "timeline": tl_name,
                                              **{k: v for k, v in opts.items() if k not in ('presets', 'focus_x')},
                                              "focus_x": smart_focus.get(p, base_fx)})
             for p in opts["presets"]]

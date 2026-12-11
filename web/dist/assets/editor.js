@@ -375,6 +375,7 @@ function skeleton() {
           <button class="ibtn" data-tool="fit" title="पूरा timeline दिखाएँ">⤢</button>
           <button class="ibtn" data-tool="full" title="Full screen preview (F)">⛶</button>
         </span>
+        ${E.montage ? "" : `<button class="btn small quiet tlsw" id="tl-switch" title="इसी recording के कई versions — जैसे लंबा YouTube cut और 60 सेकंड का Reel">🎞 <span id="tl-name">${E.ctx.esc(tlActiveName())}</span> ▾</button>`}
         <span class="small muted" id="tl-info"></span><span class="grow"></span>
         <label class="small muted">zoom <input type="range" id="tl-zoom" min="4" max="160" value="${E.pps}"></label>
       </div>
@@ -450,6 +451,7 @@ function bindStatic() {
     const it = { id: uid(), start: +E.markIn.toFixed(3), end: +E.markOut.toFixed(3), rate: r }; E.speed.push(it); E.markIn = E.markOut = null; $("#t-marks", E.root).textContent = ""; touch(); select({ type: "speed", id: it.id }); };
   $("#tl-zoom", E.root).oninput = (e) => { E.pps = +e.target.value; renderTimeline(); };
   $$("[data-tool]", E.root).forEach((b) => (b.onclick = () => tool(b.dataset.tool)));
+  { const sw = $("#tl-switch", E.root); if (sw) sw.onclick = () => openTimelines(); }
   const tfull = $("#t-full", E.root); if (tfull) tfull.onclick = () => toggleFull();
   document.addEventListener("fullscreenchange", () => setTimeout(() => { layoutFrame(); renderOverlay(); }, 60));
   window.addEventListener("resize", layoutFrame);
@@ -3634,7 +3636,8 @@ function mfInfoHtml() {
 const EXP_DEF = { resolution: "source", width: 0, height: 0, fps: "source", container: "mp4", codec: "h264", mode: "crf", crf: 0, bitrate_kbps: 0, two_pass: false, audio_codec: "aac", audio_kbps: 192, sample_rate: 48000, mono: false, upscale: false, quality: "final" , level: "standard", ten_bit: false };
 function expOpts() { if (!E.rs.export || typeof E.rs.export !== "object") E.rs.export = { ...EXP_DEF }; return E.rs.export; }
 function mb(bytes) { return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + " GB" : (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0) + " MB"; }
-function sigBadge(a) {
+function sigBadge(a) { return (a.meta?.timeline ? `<div class="small muted">🎞 ${E.ctx.esc(a.meta.timeline)} timeline से</div>` : "") + sigBadge0(a); }
+function sigBadge0(a) {
   if (!a.label || a.label.startsWith("short-") || !E.p.render_sigs) return "";
   const cur = E.p.render_sigs[a.label]; if (!cur || !a.meta?.signature) return "";
   return cur === a.meta.signature ? `<div class="small" style="color:var(--green)">✓ यह render अभी भी सही है (बाद में कोई बदलाव नहीं)</div>` : `<div class="small" style="color:var(--amber)">⟳ पुराना — बाद में editing बदली है, दोबारा render करें</div>`;
@@ -3883,4 +3886,39 @@ function transDown(e, el) {
     const k = trKind(c), d = c.transition_dur; if (target.transition && target.transition !== "none") { /* swap */ const tk = target.transition, td = target.transition_dur; c.transition = tk; if (td) c.transition_dur = td; else delete c.transition_dur; }
     else { c.transition = "none"; delete c.transition_dur; }
     target.transition = k; if (d) target.transition_dur = d; else delete target.transition_dur; touch(); select({ type: "trans", id: target.id }); E.ctx.toast(`transition ${fmt(outOf(target.end))} वाले कट पर गया`); });
+}
+
+// ---- several timelines (versions) in one project — server: api/timelines_api.py
+function tlActiveName() { const st = E.p.meta?.timelines; const t = st?.list?.find((x) => x.id === st.active); return t?.name || "मुख्य"; }
+function openTimelines() {
+  const m = $("#ed-modal", E.root); const { esc, api, toast } = E.ctx; const dis = E.canEdit ? "" : "disabled";
+  const close = () => { m.hidden = true; m.innerHTML = ""; };
+  const draw = (v, busy = "") => {
+    m.hidden = false;
+    m.innerHTML = `<div class="modal tlmodal"><div class="row between"><h2>🎞 Timelines</h2><button class="ibtn" data-tlx>✕</button></div>
+      <p class="small muted">एक ही recording के कई versions — हर एक के अपने कट, text, clips, music। Export उसी timeline का बनेगा जो खुली है।</p>
+      <ul class="plist tllist">${v.timelines.map((t) => `<li class="${t.active ? "sel" : ""}">
+        <span class="grow"><b>${esc(t.name)}</b>${t.active ? ` <span class="tag">खुली है</span>` : ""}<br><span class="small muted">${fmt(t.output_seconds)} · ${t.cuts} कट · ${t.items} items</span></span>
+        ${t.active ? "" : `<button class="btn small primary" data-tlgo="${t.id}" ${dis}>खोलें</button>`}
+        <button class="ibtn" data-tlren="${t.id}" title="नाम बदलें" ${dis}>✎</button>
+        <button class="ibtn" data-tldup="${t.id}" title="इसकी copy बनाएँ" ${dis}>⧉</button>
+        ${t.active ? "" : `<button class="ibtn" data-tldel="${t.id}" title="हटाएँ" ${dis}>🗑</button>`}</li>`).join("")}</ul>
+      <div class="irow" style="flex-wrap:wrap;gap:.4rem"><button class="btn small primary" data-tlnew="current" ${dis}>＋ इसकी copy से नई</button><button class="btn small" data-tlnew="blank" ${dis}>＋ खाली नई</button></div>
+      <p class="small" id="tl-msg">${esc(busy)}</p></div>`;
+    $("[data-tlx]", m).onclick = close; m.onclick = (e) => { if (e.target === m) close(); };
+    const run = async (fn, msg) => { const el = $("#tl-msg", m); if (el) el.textContent = msg; try { await fn(); } catch (er) { toast(er.message); if (el) el.textContent = ""; } };
+    // switching: everything here is saved first, then the page opens the other timeline fresh
+    const go = (id) => run(async () => { await flush(); await api("POST", `/projects/${E.pid}/timelines/${id}/switch`); toast("timeline बदली — खुल रही है…"); setTimeout(() => location.reload(), 300); }, "सेव करके बदल रहे हैं…");
+    $$("[data-tlgo]", m).forEach((b) => (b.onclick = () => go(b.dataset.tlgo)));
+    $$("[data-tlnew]", m).forEach((b) => (b.onclick = () => { const blank = b.dataset.tlnew === "blank"; const name = prompt("नई timeline का नाम", blank ? "नई timeline" : `${tlActiveName()} — copy`); if (name == null) return;
+      run(async () => { await flush(); const r = await api("POST", `/projects/${E.pid}/timelines`, { name, from: blank ? "blank" : "current", switch: true }); toast(`“${name}” बनी — खुल रही है…`); setTimeout(() => location.reload(), 300); return r; }, "बना रहे हैं…"); }));
+    $$("[data-tldup]", m).forEach((b) => (b.onclick = () => { const t = v.timelines.find((x) => x.id === b.dataset.tldup); const name = prompt("copy का नाम", `${t.name} — copy`); if (name == null) return;
+      run(async () => { if (t.active) await flush(); draw(await api("POST", `/projects/${E.pid}/timelines`, { name, from: t.active ? "current" : t.id })); }, "copy बन रही है…"); }));
+    $$("[data-tlren]", m).forEach((b) => (b.onclick = () => { const t = v.timelines.find((x) => x.id === b.dataset.tlren); const name = prompt("नया नाम", t.name); if (!name) return;
+      run(async () => { const r = await api("PATCH", `/projects/${E.pid}/timelines/${t.id}`, { name }); E.p.meta = { ...(E.p.meta || {}), timelines: { ...(E.p.meta?.timelines || {}), active: r.active, list: r.timelines.map((x) => ({ id: x.id, name: x.name })) } }; const n = $("#tl-name", E.root); if (n) n.textContent = tlActiveName(); draw(r); }, "…"); }));
+    $$("[data-tldel]", m).forEach((b) => (b.onclick = () => { const t = v.timelines.find((x) => x.id === b.dataset.tldel); if (!confirm(`«${t.name}» हमेशा के लिए हटाएँ?`)) return;
+      run(async () => draw(await api("DELETE", `/projects/${E.pid}/timelines/${t.id}`)), "हटा रहे हैं…"); }));
+  };
+  m.hidden = false; m.innerHTML = `<div class="modal"><p class="small muted">लोड हो रहा है…</p></div>`;
+  api("GET", `/projects/${E.pid}/timelines`).then((v) => draw(v)).catch((er) => { toast(er.message); close(); });
 }
