@@ -671,6 +671,95 @@ def sticker_anim(anim: str, t: float, dur: float) -> dict:
     return o
 
 
+# ---- exit and loop animations of a free picture / sticker (the entrance is `anim`, above)
+OUT_ANIMS = {"none": "कोई नहीं", "fade": "Fade out", "shrink": "छोटा होकर गायब", "pop_out": "Pop out", "zoom_out": "Zoom out (बड़ा होकर)",
+             "slide_down": "नीचे निकले", "slide_up": "ऊपर निकले", "slide_right": "दाएँ निकले", "fall": "नीचे गिरे",
+             "spin_out": "घूमकर गायब", "flip_out": "पलटकर गायब"}
+LOOP_ANIMS = {"none": "कोई नहीं", "float": "Float (हवा में)", "bob": "उछलना (bob)", "pulse": "Pulse (धड़कन)", "heartbeat": "Heartbeat ❤",
+              "wiggle": "Wiggle", "swing": "Swing (झूला)", "spin": "लगातार घूमना", "shake": "Shake", "sway": "Sway (धीरे दाएँ-बाएँ)",
+              "orbit": "Orbit (गोल घूमना)"}
+_OUT_LEN = {"fall": 0.45, "spin_out": 0.5, "flip_out": 0.4}
+
+
+def sticker_anim_out(anim: str, t: float, dur: float) -> dict:
+    """The exit animation at clip second t: same keys as sticker_anim (u = 1 well before the end → 0 at the end)."""
+    import math
+    D = _OUT_LEN.get(anim, 0.35)
+    u = max(0.0, min(1.0, (dur - t) / D))
+    o = {"k": 1.0, "dx": 0.0, "dy": 0.0, "rot": 0.0, "op": 1.0}
+    if anim == "fade":
+        o["op"] = u
+    elif anim == "shrink":
+        o["k"] = max(0.02, 1 - (1 - u) ** 2)
+    elif anim == "pop_out":
+        o["k"] = max(0.02, u / 0.3 * 1.15) if u < 0.3 else 1.15 - 0.15 * (u - 0.3) / 0.7
+    elif anim == "zoom_out":
+        o["k"], o["op"] = 1 + 0.6 * (1 - u), u
+    elif anim == "slide_down":
+        o["dy"] = 0.35 * (1 - u) ** 2
+    elif anim == "slide_up":
+        o["dy"] = -0.35 * (1 - u) ** 2
+    elif anim == "slide_right":
+        o["dx"] = 0.6 * (1 - u) ** 2
+    elif anim == "fall":
+        o["dy"] = (1 - u) ** 2
+    elif anim == "spin_out":
+        o["rot"], o["k"] = 360 * (1 - u) ** 2, 0.3 + 0.7 * u
+    elif anim == "flip_out":
+        o["k"] = max(0.04, math.sin(math.pi / 2 * u))
+    return o
+
+
+def loop_anim(anim: str, t: float, speed: float = 1.0) -> dict:
+    """A movement that repeats for as long as the clip is on screen: {k, dx, dy, rot} at clip second t."""
+    import math
+    f = max(0.25, min(4.0, float(speed or 1)))
+    w = 2 * math.pi * f
+    o = {"k": 1.0, "dx": 0.0, "dy": 0.0, "rot": 0.0}
+    if anim == "float":
+        o["dy"] = 0.012 * math.sin(w * 0.5 * t)
+    elif anim == "bob":
+        o["dy"] = -0.02 * abs(math.sin(w * 0.75 * t))
+    elif anim == "pulse":
+        o["k"] = 1 + 0.06 * math.sin(w * t)
+    elif anim == "heartbeat":
+        ph = (t * f) % 1.0
+        o["k"] = 1 + 0.08 * math.exp(-12 * ph) + 0.05 * math.exp(-12 * max(0.0, ph - 0.25)) * (ph >= 0.25)
+    elif anim == "wiggle":
+        o["rot"] = 5 * math.sin(w * 2 * t)
+    elif anim == "swing":
+        o["rot"] = 12 * math.sin(w * 0.6 * t)
+    elif anim == "spin":
+        o["rot"] = 90 * f * t
+    elif anim == "shake":
+        o["dx"] = 0.006 * math.sin(w * 9 * t)
+    elif anim == "sway":
+        o["dx"] = 0.015 * math.sin(w * 0.4 * t)
+    elif anim == "orbit":
+        o["dx"], o["dy"] = 0.015 * math.cos(w * 0.5 * t), 0.015 * math.sin(w * 0.5 * t)
+    return o
+
+
+def loop_expr(anim: str, speed: float = 1.0, var: str = "t") -> dict:
+    """loop_anim as ffmpeg expressions of `var` (clip-local seconds; commas NOT escaped — keyframes.q does that):
+    {"k": …, "dx": …, "dy": …, "rot": … (degrees)} — only the keys that move."""
+    f = max(0.25, min(4.0, float(speed or 1)))
+    w = 2 * 3.141592653589793 * f
+    T = f"({var})"
+    return {
+        "float": {"dy": f"0.012*sin({w * 0.5:.5f}*{T})"},
+        "bob": {"dy": f"-0.02*abs(sin({w * 0.75:.5f}*{T}))"},
+        "pulse": {"k": f"(1+0.06*sin({w:.5f}*{T}))"},
+        "heartbeat": {"k": f"(1+0.08*exp(-12*mod({T}*{f:.4f},1))+0.05*exp(-12*max(0,mod({T}*{f:.4f},1)-0.25))*gte(mod({T}*{f:.4f},1),0.25))"},
+        "wiggle": {"rot": f"5*sin({w * 2:.5f}*{T})"},
+        "swing": {"rot": f"12*sin({w * 0.6:.5f}*{T})"},
+        "spin": {"rot": f"{90 * f:.4f}*{T}"},
+        "shake": {"dx": f"0.006*sin({w * 9:.5f}*{T})"},
+        "sway": {"dx": f"0.015*sin({w * 0.4:.5f}*{T})"},
+        "orbit": {"dx": f"0.015*cos({w * 0.5:.5f}*{T})", "dy": f"0.015*sin({w * 0.5:.5f}*{T})"},
+    }.get(anim, {})
+
+
 def ken_burns(item: dict, w: int, h: int, fps: float = 25) -> str:
     """A still photo that fills the frame, slowly moving (zoompan on a 2× picture so the motion is smooth).
     '' when the item has no `kb` or is not an image."""

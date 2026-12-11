@@ -10,6 +10,7 @@ from .. import db, service, storage
 from ..engine import autocut
 from ..engine import catalog, encode, procatalog, textfx
 from ..engine import autopilot as autopilot_eng
+from ..engine import effects as fxm_anims
 from ..engine.effects import BODY_ANIMS, BODY_BG, EXTRAS, LOOKS, STICKER_ANIMS, TEXT_ANIMS, TRANSITIONS, VOICE_PARAMS, VOICE_PRESETS, ZOOM_MODES, BLENDS
 from ..engine.presets import caption_styles, platforms
 from ..security import media_token, read_token
@@ -885,6 +886,8 @@ async def presets(request: Request, user: dict):
                "text_anims": [{"id": k, "label": v} for k, v in TEXT_ANIMS.items()],
                "zoom_modes": [{"id": k, "label": v} for k, v in ZOOM_MODES.items()],
                "sticker_anims": [{"id": k, "label": v} for k, v in STICKER_ANIMS.items()],
+               "out_anims": [{"id": k, "label": v} for k, v in fxm_anims.OUT_ANIMS.items()],
+               "loop_anims": [{"id": k, "label": v} for k, v in fxm_anims.LOOP_ANIMS.items()],
                "body_bg": [{"id": k, "label": v} for k, v in BODY_BG.items()],
                "body_anims": [{"id": k, "label": v} for k, v in BODY_ANIMS.items()],
                "voice_params": VOICE_PARAMS, "voice_presets": VOICE_PRESETS, "textfx": textfx.presets_json(), "blends": BLENDS, "autopilot": {"defaults": autopilot_eng.AUTOPILOT_DEFAULTS, "labels": autopilot_eng.AUTOPILOT_LABELS},

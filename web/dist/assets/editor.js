@@ -1624,6 +1624,7 @@ function _renderInspector() {
     else if (el.type === "number" || el.type === "range") it[k] = +el.value;
     else it[k] = el.value;
     if (k === "fit" || k === "blend" || k === "layout") { touch(); renderInspector(); return; }
+    if (k === "anim" || k === "anim_out" || k === "anim_loop") { if (it[k] === "none") delete it[k]; touch(); renderInspector(); renderOverlay(); return; }
     if (k === "cutout") { touch(); if (it.cutout) ensureLibMatte(it.id); renderInspector(); return; }
     if (type === "title" && ["pos", "box", "_outline", "_shadow"].includes(k)) { touch(); renderInspector(); return; }
     if (type === "global" && k === "pos") { if (el.value === "free" && it.x == null) { it.x = 0.5; it.y = 0.5; it.rotate = 0; } touch(); renderInspector(); renderOverlay(); return; }

@@ -225,6 +225,44 @@ function stickerAnim(anim, t, dur, ot) {
   else if (anim === "glitch" && t < 0.45) { o.dx = 0.03 * Math.sin(97 * ot); o.dy = 0.008 * Math.sin(53 * ot); }
   return o;
 }
+// exit and loop animations — the same maths as engine/effects.sticker_anim_out / loop_anim
+const OUT_LEN = { fall: 0.45, spin_out: 0.5, flip_out: 0.4 };
+export function stickerAnimOut(anim, t, dur) {
+  const u = clamp((dur - t) / (OUT_LEN[anim] || 0.35), 0, 1); const o = { k: 1, dx: 0, dy: 0, rot: 0, sx: 1, op: 1 };
+  if (anim === "fade") o.op = u;
+  else if (anim === "shrink") o.k = Math.max(0.02, 1 - (1 - u) ** 2);
+  else if (anim === "pop_out") o.k = u < 0.3 ? Math.max(0.02, u / 0.3 * 1.15) : 1.15 - 0.15 * (u - 0.3) / 0.7;
+  else if (anim === "zoom_out") { o.k = 1 + 0.6 * (1 - u); o.op = u; }
+  else if (anim === "slide_down") o.dy = 0.35 * (1 - u) ** 2;
+  else if (anim === "slide_up") o.dy = -0.35 * (1 - u) ** 2;
+  else if (anim === "slide_right") o.dx = 0.6 * (1 - u) ** 2;
+  else if (anim === "fall") o.dy = (1 - u) ** 2;
+  else if (anim === "spin_out") { o.rot = 360 * (1 - u) ** 2; o.k = 0.3 + 0.7 * u; }
+  else if (anim === "flip_out") o.sx = Math.max(0.04, Math.sin(Math.PI / 2 * u));
+  return o;
+}
+export function loopAnim(anim, t, speed) {
+  const f = clamp(+speed || 1, 0.25, 4); const w = 2 * Math.PI * f; const o = { k: 1, dx: 0, dy: 0, rot: 0 };
+  if (anim === "float") o.dy = 0.012 * Math.sin(w * 0.5 * t);
+  else if (anim === "bob") o.dy = -0.02 * Math.abs(Math.sin(w * 0.75 * t));
+  else if (anim === "pulse") o.k = 1 + 0.06 * Math.sin(w * t);
+  else if (anim === "heartbeat") { const ph = ((t * f) % 1 + 1) % 1; o.k = 1 + 0.08 * Math.exp(-12 * ph) + (ph >= 0.25 ? 0.05 * Math.exp(-12 * (ph - 0.25)) : 0); }
+  else if (anim === "wiggle") o.rot = 5 * Math.sin(w * 2 * t);
+  else if (anim === "swing") o.rot = 12 * Math.sin(w * 0.6 * t);
+  else if (anim === "spin") o.rot = 90 * f * t;
+  else if (anim === "shake") o.dx = 0.006 * Math.sin(w * 9 * t);
+  else if (anim === "sway") o.dx = 0.015 * Math.sin(w * 0.4 * t);
+  else if (anim === "orbit") { o.dx = 0.015 * Math.cos(w * 0.5 * t); o.dy = 0.015 * Math.sin(w * 0.5 * t); }
+  return o;
+}
+// in + out + loop of a free picture at clip second t → one {k, dx, dy, rot, sx, op}
+export function freeAnim(b, t, dur, ot) {
+  const has = (v) => v && v !== "none";
+  const a = has(b.anim) ? stickerAnim(b.anim, t, dur, ot) : { k: 1, dx: 0, dy: 0, rot: 0, sx: 1, op: 1 };
+  if (has(b.anim_out)) { const o = stickerAnimOut(b.anim_out, t, dur); a.k *= o.k; a.dx += o.dx; a.dy += o.dy; a.rot += o.rot; a.sx *= o.sx; a.op = Math.min(a.op, o.op); }
+  if (has(b.anim_loop)) { const l = loopAnim(b.anim_loop, t, b.loop_speed); a.k *= l.k; a.dx += l.dx; a.dy += l.dy; a.rot += l.rot; }
+  return a;
+}
 // geometry of an overlay clip box in preview pixels at output time ot (engine compose.base_box + keyframes)
 export function clipGeom(b, ot, fb) {
   const W = fb.w, Hh = fb.h; const it = H.libItem(b.id); const aw = +(it?.meta?.width || 0), ah = +(it?.meta?.height || 0); const ar = aw && ah ? aw / ah : null;
@@ -244,7 +282,7 @@ export function clipGeom(b, ot, fb) {
   if (fit === "cover" && b.fade !== false) { const fd = Math.min(0.25, dur / 4); op *= clamp(Math.min(t / fd, (dur - t) / fd), 0, 1); }
   op *= trFactor(b, ot);
   let sx = 1;
-  if (fit === "free" && b.anim && b.anim !== "none") { const a = stickerAnim(b.anim, t, dur, ot); cx += a.dx * W; cy += a.dy * Hh; op *= a.op; sx = a.sx; return { cx, cy, w: bw * sm * a.k, h: bh == null ? null : bh * sm * a.k, rot: rot + a.rot, op: clamp(op, 0, 1), fit, sx }; }
+  if (fit === "free" && [b.anim, b.anim_out, b.anim_loop].some((v) => v && v !== "none")) { const a = freeAnim(b, t, dur, ot); cx += a.dx * W; cy += a.dy * Hh; op *= a.op; sx = a.sx; return { cx, cy, w: bw * sm * a.k, h: bh == null ? null : bh * sm * a.k, rot: rot + a.rot, op: clamp(op, 0, 1), fit, sx }; }
   return { cx, cy, w: bw * sm, h: bh == null ? null : bh * sm, rot, op: clamp(op, 0, 1), fit, sx };
 }
 // ---- transitions between overlay clips on one track (render: engine/compose.apply_transitions; preview: opacity only)
@@ -531,7 +569,7 @@ export function brollInspector(it, dis) {
   h += sec("tf", "Position · Zoom · घुमाव", `${["x", "y", "scale", "rotation"].map((p) => kfSlider(o, p, dis)).join("")}
     ${it.to ? `<p class="small muted">पुराना "अंत में यहाँ पहुँचे" move लगा है <button class="btn small quiet" data-act2="to2kf" ${dis}>keyframes में बदलें</button></p>` : ""}
     <p class="small muted">◆ = keyframe। preview पर खींचने/घुमाने से भी keyframe बनते हैं जब उस property पर keyframe हो। <b>K</b> = सब एक साथ।</p>
-    ${fit === "free" ? H.field("animation (आना/जाना)", `<select data-k="anim" ${dis}>${(ed.ctx.S.presets?.sticker_anims || [{ id: "none", label: "none" }]).map((a) => `<option value="${a.id}" ${(it.anim || "none") === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select>`) : ""}`, hasKf(it.kf, "x") || hasKf(it.kf, "y") || hasKf(it.kf, "scale") || hasKf(it.kf, "rotation") ? "◆" : "");
+    ${fit === "free" ? animPickHtml(it, dis, esc) : ""}`, hasKf(it.kf, "x") || hasKf(it.kf, "y") || hasKf(it.kf, "scale") || hasKf(it.kf, "rotation") ? "◆" : "");
   // --- speed
   if (isVid) {
     const avail = srcAvail(it); const nat = naturalLen(it, avail);
@@ -622,6 +660,7 @@ export function bindBrollInspector(ins, it) {
   bindSecs(ins); bindKf(ins, after); bindKfList(ins); bindColor(ins, after);
   bindMask(ins, () => it.mask, (m) => { if (m) it.mask = m; else delete it.mask; }, after);
   const re = () => { H.touch(); H.renderInspector(); after(); };
+  animPickBind(ins, it, after);
   $$("[data-layout]", ins).forEach((b) => (b.onclick = () => { if (!ed.canEdit) return; const n = applyLayout(it, b.dataset.layout); re(); if (b.dataset.layout.endsWith("up")) ed.ctx.toast(n < (b.dataset.layout === "2up" ? 2 : 3) ? `${n} overlay clip — बाकी हिस्से में main video रहेगा (और clips दूसरे V track पर इसी समय डालें)` : `${n} clips split-screen में`); }));
   $$("[data-spd]", ins).forEach((b) => (b.onclick = () => { if (!ed.canEdit) return; setSpeed(it, +b.dataset.spd); re(); }));
   const sc = $("[data-spdc]", ins); if (sc) sc.onchange = () => { const v = clamp(+sc.value || 1, 0.25, 4); setSpeed(it, v); re(); };
@@ -1044,3 +1083,34 @@ export function shortcutsHtml() {
   return `<div class="modal shortcuts"><div class="row between"><h2>⌨ Keyboard shortcuts</h2><button class="ibtn" data-scx>✕</button></div><table>${K.map(([k, l]) => `<tr><td>${k.split(" / ").map((x) => `<kbd>${esc(x)}</kbd>`).join(" / ")}</td><td>${esc(l)}</td></tr>`).join("")}</table></div>`;
 }
 
+// ---- In / Out / Loop animation picker: every choice plays on its own little card (same maths as the export)
+const ANIM_ROWS = [["anim", "आना (In)", "sticker_anims"], ["anim_out", "जाना (Out)", "out_anims"], ["anim_loop", "लगातार (Loop)", "loop_anims"]];
+function animPickHtml(it, dis, esc) {
+  const P = E().ctx.S.presets || {}; const open = E().animPickOpen;
+  const sel = (k, list) => `<select data-k="${k}" ${dis}>${(P[list] || [{ id: "none", label: "कोई नहीं" }]).map((a) => `<option value="${a.id}" ${(it[k] || "none") === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select>`;
+  return `<div class="irow">${ANIM_ROWS.map(([k, l, list]) => H.field(l, sel(k, list))).join("")}</div>
+    ${it.anim_loop && it.anim_loop !== "none" ? H.field(`loop की रफ़्तार <b>${(+(it.loop_speed || 1)).toFixed(2)}×</b>`, `<input type="range" data-k="loop_speed" min="0.25" max="3" step="0.05" value="${it.loop_speed || 1}" ${dis}>`) : ""}
+    <details class="animpick" data-animpick ${open ? "open" : ""}><summary class="small">▶ सारी animations चलती हुई देखें और चुनें</summary>
+      ${ANIM_ROWS.map(([k, l, list]) => `<div class="small muted" style="margin:.4rem 0 .2rem">${l}</div><div class="anpgrid">${(P[list] || []).map((a) => `<button class="anpcard ${(it[k] || "none") === a.id ? "on" : ""}" data-apk="${k}" data-apv="${a.id}" title="${esc(a.label)}" ${dis}><span class="anpstage"><i class="anpbox" data-apanim="${k}:${a.id}"></i></span><span class="anplbl">${esc(a.label)}</span></button>`).join("")}</div>`).join("")}
+    </details>`;
+}
+let apRaf = 0;
+export function animPickBind(ins, it, after) {
+  const d = ins.querySelector("[data-animpick]"); if (!d) return;
+  d.ontoggle = () => { E().animPickOpen = d.open; run(); };
+  ins.querySelectorAll("[data-apk]").forEach((b) => (b.onclick = () => { if (!E().canEdit) return; it[b.dataset.apk] = b.dataset.apv; if (b.dataset.apv === "none") delete it[b.dataset.apk]; H.touch(); after?.(); H.renderInspector(); }));
+  const boxes = [...ins.querySelectorAll("[data-apanim]")];
+  function frame(now) {
+    if (!d.isConnected || !d.open) { apRaf = 0; return; }
+    for (const el of boxes) {
+      const [k, id] = el.dataset.apanim.split(":"); const cyc = k === "anim_loop" ? 2.4 : 1.6; const tt = (now / 1000) % cyc;
+      // In: from 0; Out: ends at the cycle's end; Loop: the whole time
+      const b = { anim: k === "anim" ? id : "none", anim_out: k === "anim_out" ? id : "none", anim_loop: k === "anim_loop" ? id : "none", loop_speed: it.loop_speed || 1 };
+      const a = freeAnim(b, k === "anim" ? Math.min(tt, 1.2) : tt, cyc, now / 1000);
+      el.style.transform = `translate(${a.dx * 56}px, ${a.dy * 40}px) rotate(${a.rot}deg) scale(${a.k * a.sx}, ${a.k})`; el.style.opacity = String(clamp(a.op, 0, 1));
+    }
+    apRaf = requestAnimationFrame(frame);
+  }
+  function run() { if (d.open && !apRaf) apRaf = requestAnimationFrame(frame); }
+  run();
+}

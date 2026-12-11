@@ -691,3 +691,13 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .cutrep-row label { flex: 1; min-width: 0; } .cutrep-row .btn.on { background: var(--amber); color: #111; }
 
 .spktag{display:inline-block;font-size:.66rem;line-height:1;padding:.14rem .32rem;border:1px solid;border-radius:.6rem;margin:0 .25rem;white-space:nowrap;opacity:.9}
+
+/* In / Out / Loop animation picker — every card plays its animation (pro.js animPickBind) */
+.animpick summary { cursor: pointer; margin: .3rem 0; }
+.anpgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: .35rem; }
+.anpcard { display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .3rem .2rem; border: 1px solid var(--line, #2c3540); border-radius: 8px; background: rgba(255,255,255,.02); color: inherit; cursor: pointer; min-width: 0; }
+.anpcard.on { border-color: var(--accent, #f5b301); box-shadow: 0 0 0 1px var(--accent, #f5b301) inset; }
+.anpcard:disabled { cursor: default; opacity: .7; }
+.anpstage { width: 56px; height: 40px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: rgba(0,0,0,.25); }
+.anpbox { width: 20px; height: 14px; border-radius: 3px; background: linear-gradient(135deg, #ffb347, #ff5f6d); display: block; will-change: transform, opacity; }
+.anplbl { font-size: .68rem; line-height: 1.15; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

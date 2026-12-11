@@ -70,7 +70,8 @@ def is_pro(item: dict) -> bool:
         if k == "speed_warp" and v == "off":
             continue
         return True
-    return False
+    # an exit or a looping animation is drawn here (the simple path only knows entrances)
+    return item.get("fit") == "free" and any(item.get(k) not in (None, "", "none") for k in ("anim_out", "anim_loop"))
 
 
 # ------------------------------------------------------------------ speed
@@ -181,10 +182,13 @@ def base_box(item: dict, W: int, H: int, src_w: int, src_h: int) -> tuple[int, i
     return W, H, 0.5, 0.5, cover_fill(item, W, H)
 
 
-def anim_kf(anim: str, dur: float, x0: float, y0: float) -> dict[str, list[dict]]:
-    """A sticker animation (`anim` of a free clip) as keyframes, so clips on the pro path move like the others.
-    Sampled densely where it moves: the entrance (first 0.6 s), the idle part of float / wiggle / shake, the fade at the end."""
-    from .effects import sticker_anim
+def anim_kf(anim: str, dur: float, x0: float, y0: float, out: str | None = None) -> dict[str, list[dict]]:
+    """A sticker animation (`anim` = entrance, `out` = exit of a free clip) as keyframes, so clips on the pro path move like
+    the others. Sampled densely where it moves: the entrance (first 0.6 s), the idle part of float / wiggle / shake, the
+    exit (last 0.55 s). Loops are not here — they are exact expressions (loop_expr)."""
+    from .effects import sticker_anim, sticker_anim_out
+    anim = anim or "none"
+    out = out if out and out != "none" else None
     ts = [i * 0.03 for i in range(21)]                      # 0 … 0.6 s
     step = {"float": 0.2, "wiggle": 0.0625, "shake": 0.02, "bounce": 0.05, "elastic": 0.04}.get(anim)
     if step:
@@ -194,10 +198,15 @@ def anim_kf(anim: str, dur: float, x0: float, y0: float) -> dict[str, list[dict]
             ts.append(t)
             t += step
     ts += [dur - 0.2, dur - 0.1, dur]
+    if out:
+        ts += [dur - 0.55 + i * 0.025 for i in range(23)]
     ts = sorted({round(max(0.0, min(dur, t)), 3) for t in ts})
     cols: dict[str, list[dict]] = {"x": [], "y": [], "scale": [], "rotation": [], "opacity": []}
     for t in ts:
         a = sticker_anim(anim, t, dur)
+        if out:
+            b = sticker_anim_out(out, t, dur)
+            a = {"k": a["k"] * b["k"], "dx": a["dx"] + b["dx"], "dy": a["dy"] + b["dy"], "rot": a["rot"] + b["rot"], "op": min(a["op"], b["op"])}
         for k, v in (("x", x0 + a["dx"]), ("y", y0 + a["dy"]), ("scale", a["k"]), ("rotation", a["rot"]), ("opacity", a["op"])):
             cols[k].append({"t": t, "v": round(v, 4), "ease": "linear"})
     return {k: v for k, v in cols.items() if max(p["v"] for p in v) - min(p["v"] for p in v) > 1e-4}
@@ -215,9 +224,9 @@ def _kf(item: dict, dur: float, x0: float, y0: float) -> dict[str, list[dict]]:
         if "scale" not in out and "scale" in to:
             s0 = float(item.get("scale", 0.4) or 0.4)
             out["scale"] = [{"t": 0.0, "v": 1.0, "ease": "linear"}, {"t": dur, "v": float(to["scale"]) / s0, "ease": "linear"}]
-    an = item.get("anim")
-    if an and an != "none" and item.get("fit") == "free" and dur > 0.3:
-        for k, pts in anim_kf(str(an), dur, x0, y0).items():
+    an, ao = item.get("anim"), item.get("anim_out")
+    if ((an and an != "none") or (ao and ao != "none")) and item.get("fit") == "free" and dur > 0.3:
+        for k, pts in anim_kf(str(an or "none"), dur, x0, y0, out=str(ao or "none")).items():
             if k in KF_PARAMS and k not in out:          # the creator's own keyframes win
                 out[k] = K.normalize(pts, lo=KF_PARAMS[k][0], hi=KF_PARAMS[k][1])
     return out
@@ -450,13 +459,20 @@ def build(item: dict, idx: int, W: int, H: int, fps: float, cur: str, work: Path
         tail.append(f"fade=t=in:st=0:d={fd:.3f}:alpha=1,fade=t=out:st={max(0.0, dur - fd):.3f}:d={fd:.3f}:alpha=1")
     # --- rotation (fixed hypot canvas) then per-frame scale
     rot_pts = kf.get("rotation") or ([{"t": 0.0, "v": float(item.get("rotate", 0) or 0), "ease": "linear"}] if float(item.get("rotate", 0) or 0) else [])
+    from .effects import loop_expr
+    lp = loop_expr(str(item.get("anim_loop") or "none"), float(item.get("loop_speed") or 1), "t") if item.get("fit") == "free" else {}
     cw = bw
-    if rot_pts and (K.animated(rot_pts) or abs(rot_pts[0]["v"]) > 1e-3):
-        r = K.expr(rot_pts, "t", scale=math.pi / 180)
+    if lp.get("rot") or (rot_pts and (K.animated(rot_pts) or abs(rot_pts[0]["v"]) > 1e-3)):
+        r = K.expr(rot_pts, "t", scale=math.pi / 180) if rot_pts else "0"
+        if lp.get("rot"):
+            r = f"({r}+({lp['rot']})*{math.pi / 180:.8f})"
         tail.append(f"rotate=a={K.q(r)}:ow='hypot(iw,ih)':oh=ow:c=black@0")
         cw = _ev(math.hypot(bw, bh) + 1)
     sc = kf.get("scale")
-    if sc and K.animated(sc):
+    if lp.get("k"):
+        se = K.expr(sc, "t") if sc else "1"
+        tail.append(f"format=yuva420p,scale=w={K.q(f'max(2,trunc({cw}*{se}*' + lp['k'] + '/2)*2)')}:h=-2:eval=frame")
+    elif sc and K.animated(sc):
         tail.append(f"format=yuva420p,scale=w={K.q(f'max(2,trunc({cw}*' + K.expr(sc, 't') + '/2)*2)')}:h=-2:eval=frame")
     elif sc and abs(sc[0]["v"] - 1) > 1e-3:
         tail.append(f"scale={_ev(cw * sc[0]['v'])}:-2")
@@ -466,14 +482,18 @@ def build(item: dict, idx: int, W: int, H: int, fps: float, cur: str, work: Path
     mode = mode if mode in BLEND_MODES else "normal"
     xs, ys = kf.get("x") or [{"t": 0, "v": cx0, "ease": "linear"}], kf.get("y") or [{"t": 0, "v": cy0, "ease": "linear"}]
     out = f"[vo{idx}]"
+    lpo = loop_expr(str(item.get("anim_loop") or "none"), float(item.get("loop_speed") or 1), f"t-{s:.4f}") if item.get("fit") == "free" else {}
+    lpl = loop_expr(str(item.get("anim_loop") or "none"), float(item.get("loop_speed") or 1), "t") if item.get("fit") == "free" else {}
+    ldx = lambda d: f"+({d['dx']})" if d.get("dx") else ""      # noqa: E731
+    ldy = lambda d: f"+({d['dy']})" if d.get("dy") else ""      # noqa: E731
     if mode == "normal":
-        px = K.q(f"{W}*{K.expr(xs, 't', offset=s)}-w/2")
-        py = K.q(f"{H}*{K.expr(ys, 't', offset=s)}-h/2")
+        px = K.q(f"{W}*({K.expr(xs, 't', offset=s)}{ldx(lpo)})-w/2")
+        py = K.q(f"{H}*({K.expr(ys, 't', offset=s)}{ldy(lpo)})-h/2")
         ch.append(f"[{L}]setpts=PTS+{s:.4f}/TB[{L}t];{cur}[{L}t]overlay=x={px}:y={py}:eval=frame:format=auto:"
                   f"enable='between(t\\,{s:.4f}\\,{e:.4f})':eof_action=pass{out}")
     else:
-        px = K.q(f"{W}*{K.expr(xs, 't')}-w/2")
-        py = K.q(f"{H}*{K.expr(ys, 't')}-h/2")
+        px = K.q(f"{W}*({K.expr(xs, 't')}{ldx(lpl)})-w/2")
+        py = K.q(f"{H}*({K.expr(ys, 't')}{ldy(lpl)})-h/2")
         ffm = _FF_MODE.get(mode, mode)
         top, bot = (f"[{L}lg]", f"[{L}bg]") if mode != "subtract" else (f"[{L}bg]", f"[{L}lg]")
         ch.append(f"{cur}split[{L}m][{L}s];[{L}s]trim=start={s:.4f}:end={e:.4f},setpts=PTS-STARTPTS,split[{L}b1][{L}b2]")
