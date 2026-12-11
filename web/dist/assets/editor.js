@@ -2441,7 +2441,7 @@ function applyPreviewVolume() { MIX.applyVideo(); }
 function audioControls(dis) {
   const { esc } = E.ctx; const S = E.ctx.S; const fx = E.rs.effects; const music = fx.music; const P = S.presets?.voice_params || {}; const PR = S.presets?.voice_presets || {};
   const v = fx.voice || { preset: "studio" }; const vals = voiceValues();
-  const slider = (k) => { const sp = P[k]; if (!sp) return ""; if (sp.choices) return field(sp.label, `<select data-vc="${k}" ${dis}>${sp.choices.map((c) => `<option value="${c}" ${vals[k] === c ? "selected" : ""}>${{ strong: "तेज़ (AI)", light: "हल्का", off: "बंद" }[c] || c}</option>`).join("")}</select>`);
+  const slider = (k) => { const sp = P[k]; if (!sp) return ""; if (sp.choices) return field(sp.label, `<select data-vc="${k}" ${dis}>${sp.choices.map((c) => `<option value="${c}" ${vals[k] === c ? "selected" : ""}>${{ strong: "तेज़ (AI)", light: "हल्का", off: "बंद", none: "कोई नहीं", chipmunk: "🐿 Chipmunk (पतली)", deep: "🗿 भारी / Giant", robot: "🤖 Robot", telephone: "📞 Telephone", radio: "📻 Radio", megaphone: "📣 Megaphone", underwater: "🌊 पानी के अंदर", alien: "👽 Alien", cave: "🕳 गुफा की गूँज", whisper: "🤫 फुसफुसाहट" }[c] || c}</option>`).join("")}</select>`);
     return field(`${sp.label} <b data-vcv="${k}">${vals[k]}</b>`, `<input type="range" data-vc="${k}" min="${sp.min}" max="${sp.max}" step="${sp.step}" value="${vals[k]}" ${dis}>`); };
   return `<div class="box audioctl"><div class="row between"><b>🎙 आवाज़ (Voice)</b><button class="btn small quiet" id="vc-reset" ${dis}>preset पर वापस</button></div>
       <div class="irow"><button class="btn small primary" id="ap-go" title="playhead से 12 सेकंड final आवाज़ (voice + music)">🔊 बदलाव सुनें (12s)</button><button class="btn small" id="ap-ab" hidden title="चलते-चलते original और सुधरी हुई आवाज़ के बीच बदलें">A/B</button><audio id="ap-audio" controls hidden style="height:30px;flex:1"></audio></div>
@@ -2452,7 +2452,8 @@ function audioControls(dis) {
         <div class="irow">${slider("highpass")}${slider("deess")}</div><div class="irow">${slider("compress")}${slider("gate")}</div>
         <div class="irow">${slider("fade_in")}${slider("fade_out")}</div>${slider("loudness")}
         <p class="small muted">noise “तेज़ (AI)” upload के समय DeepFilterNet से साफ़ हुई आवाज़ लेता है। बदलाव final render/preview frame में सुनाई देंगे।</p></details>
-      <details ${E.audioFxOpen ? "open" : ""} id="vc-fx"><summary class="small">🎛 Effects — reverb, echo, chorus, pitch, stereo</summary>
+      <details ${E.audioFxOpen ? "open" : ""} id="vc-fx"><summary class="small">🎛 Effects — किरदार (robot, chipmunk, telephone…), reverb, echo, chorus, pitch</summary>
+        ${slider("character")}
         <div class="irow">${slider("reverb")}${slider("echo")}</div><div class="irow">${slider("echo_ms")}${slider("chorus")}</div>
         <div class="irow">${slider("pitch")}${slider("width")}</div>
         <p class="small muted">“बदलाव सुनें” से 12 s में सुनें, फिर A/B से original से मिलाएँ। सब 0 = कोई effect नहीं।</p></details></div>
@@ -3614,7 +3615,7 @@ function mfInfoHtml() {
 }
 
 // ---- export options (resolution / fps / codec / quality / audio) — server: engine/encode.py
-const EXP_DEF = { resolution: "source", width: 0, height: 0, fps: "source", container: "mp4", codec: "h264", mode: "crf", crf: 0, bitrate_kbps: 0, two_pass: false, audio_codec: "aac", audio_kbps: 192, sample_rate: 48000, mono: false, upscale: false, quality: "final" , level: "standard" };
+const EXP_DEF = { resolution: "source", width: 0, height: 0, fps: "source", container: "mp4", codec: "h264", mode: "crf", crf: 0, bitrate_kbps: 0, two_pass: false, audio_codec: "aac", audio_kbps: 192, sample_rate: 48000, mono: false, upscale: false, quality: "final" , level: "standard", ten_bit: false };
 function expOpts() { if (!E.rs.export || typeof E.rs.export !== "object") E.rs.export = { ...EXP_DEF }; return E.rs.export; }
 function mb(bytes) { return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + " GB" : (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0) + " MB"; }
 function sigBadge(a) {
@@ -3646,6 +3647,7 @@ function exportAdvHtml() {
       ${field("Audio kbps", `<select id="x-ak">${[64, 96, 128, 160, 192, 256, 320].map((k) => opt(k, x.audio_kbps)).join("")}</select>`)}
       ${field("Sample rate", `<select id="x-sr">${opt(48000, x.sample_rate, "48 kHz")}${opt(44100, x.sample_rate, "44.1 kHz")}</select>`)}
       <label class="chk small" style="align-self:end"><input type="checkbox" id="x-mono" ${x.mono ? "checked" : ""}> mono</label>
+      <label class="chk small" style="align-self:end" title="सिर्फ़ H.265 / AV1 / VP9 में: आसमान और gradient में पट्टियाँ कम; H.264 हमेशा 8-bit रहता है ताकि हर फ़ोन पर चले"><input type="checkbox" id="x-10" ${x.ten_bit && ["h265", "av1", "vp9"].includes(x.codec) ? "checked" : ""} ${["h265", "av1", "vp9"].includes(x.codec) ? "" : "disabled"}> 10-bit</label>
       <button class="btn small quiet" id="x-reset" type="button">reset</button></div>
     <p class="small muted" id="x-est">अनुमानित size: …</p></details>`;
 }
@@ -3666,7 +3668,7 @@ function bindExportAdv(m) {
   $("#x-br", m) && ($("#x-br", m).onchange = (e) => set("bitrate_kbps", +e.target.value | 0)); $("#x-2p", m) && ($("#x-2p", m).onchange = (e) => set("two_pass", e.target.checked));
   $("#x-crf", m) && ($("#x-crf", m).onchange = (e) => set("crf", +e.target.value | 0));
   $("#x-ql", m) && ($("#x-ql", m).onchange = (e) => { if (e.target.value === "custom") return; x.mode = "crf"; x.crf = 0; x.level = e.target.value; E.dirty = true; renderExport(); });
-  $("#x-ac", m).onchange = (e) => set("audio_codec", e.target.value); $("#x-ak", m).onchange = (e) => set("audio_kbps", +e.target.value); $("#x-sr", m).onchange = (e) => set("sample_rate", +e.target.value); $("#x-mono", m).onchange = (e) => set("mono", e.target.checked);
+  $("#x-10", m) && ($("#x-10", m).onchange = (e) => set("ten_bit", e.target.checked)); $("#x-ac", m).onchange = (e) => set("audio_codec", e.target.value); $("#x-ak", m).onchange = (e) => set("audio_kbps", +e.target.value); $("#x-sr", m).onchange = (e) => set("sample_rate", +e.target.value); $("#x-mono", m).onchange = (e) => set("mono", e.target.checked);
   $("#x-reset", m).onclick = () => { E.rs.export = { ...EXP_DEF }; rerender(); };
   exportEstimate(m);
 }

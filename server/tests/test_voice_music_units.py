@@ -204,6 +204,27 @@ def test_volume_points_pitch_speed():
     assert 210 <= f3 <= 230 and 11.8 <= n3 <= 12.2, (f3, n3)
 
 
+def test_voice_characters():
+    """Every one-pick voice character runs through ffmpeg, keeps the length and is audible."""
+    import subprocess
+    from vividora.engine import effects as fx
+    src = TMP / "vc_src.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=180:d=2,volume=0.5", "-f", "lavfi", "-i", "anoisesrc=d=2:c=pink:a=0.08",
+                    "-filter_complex", "[0][1]amix=2,tremolo=f=4:d=0.8", "-ar", "48000", "-ac", "1", str(src)], check=True)   # a tone + breath ≈ a voice
+    assert fx.voice_settings({"character": "junk"})["character"] == "none"
+    assert "asetrate" not in fx.voice_chain({"preset": "off"}, 2.0)
+    for c in fx.VOICE_CHARACTERS:
+        ch = fx.voice_chain({"preset": "off", "character": c}, 2.0)
+        out = TMP / f"vc_{c}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-af", ch or "anull", "-ar", "48000", "-ac", "1", str(out)], check=True)
+        d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)],
+                                 capture_output=True, text=True).stdout)
+        assert 1.9 < d < 2.7, (c, d)
+        vd = subprocess.run(["ffmpeg", "-v", "info", "-i", str(out), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+        mean = float(vd.split("mean_volume:")[1].split("dB")[0])
+        assert mean > -45, (c, mean)
+
+
 if __name__ == "__main__":
     try:
         test_volume_points_pitch_speed()
@@ -213,6 +234,7 @@ if __name__ == "__main__":
         test_musictag()
         test_refanalyze()
         test_voice_level()
+        test_voice_characters()
         print("OK")
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

@@ -303,6 +303,26 @@ VOICE_PARAMS = {
     "echo_ms":  {"label": "echo gap (ms)", "min": 80, "max": 800, "step": 10, "default": 320, "group": "fx"},
     "chorus":   {"label": "chorus / दोहरी आवाज़", "min": 0, "max": 1, "step": 0.05, "default": 0, "group": "fx"},
     "width":    {"label": "stereo फैलाव (1 = सीधा)", "min": 1, "max": 2, "step": 0.05, "default": 1, "group": "fx"},
+    # a whole character in one pick (on top of everything above) — see VOICE_CHARACTERS
+    "character": {"label": "आवाज़ का किरदार", "choices": ["none", "chipmunk", "deep", "robot", "telephone", "radio", "megaphone",
+                                                       "underwater", "alien", "cave", "whisper"], "default": "none", "group": "fx"},
+}
+# one-pick voice characters: plain ffmpeg audio filters, mono in → mono out, same length
+VOICE_CHARACTERS = {
+    "none": "",
+    "chipmunk": "asetrate=48000*1.5874,aresample=48000,atempo=0.62996",          # +8 semitones, same speed
+    "deep": "asetrate=48000*0.7071,aresample=48000,atempo=1.41421,bass=g=3:f=110:w=0.7",   # -6 semitones
+    "robot": "afftfilt=real='hypot(re,im)*sin(0)':imag='hypot(re,im)*cos(0)':win_size=512:overlap=0.75,acompressor=threshold=-18dB:ratio=3:makeup=2,volume=3.2",
+    "telephone": "highpass=f=320:p=2,lowpass=f=3300:p=2,acompressor=threshold=-22dB:ratio=6:attack=3:release=80:makeup=3,volume=1.2",
+    "radio": "highpass=f=220:p=2,lowpass=f=4800:p=2,equalizer=f=1800:t=q:w=1:g=5,acompressor=threshold=-20dB:ratio=4:makeup=2,"
+             "acrusher=level_in=1:level_out=1:bits=10:mode=log:aa=1",
+    "megaphone": "highpass=f=500:p=2,lowpass=f=3800:p=2,equalizer=f=1600:t=q:w=0.8:g=8,acompressor=threshold=-26dB:ratio=10:attack=1:release=60:makeup=4,"
+                 "alimiter=limit=0.8,aecho=in_gain=1:out_gain=0.8:delays=60:decays=0.2",
+    "underwater": "lowpass=f=520:p=2,chorus=in_gain=0.6:out_gain=0.9:delays=40|62:decays=0.4|0.3:speeds=0.35|0.5:depths=3|2.5,volume=1.6",
+    "alien": "asetrate=48000*1.1892,aresample=48000,atempo=0.84090,tremolo=f=28:d=0.55,chorus=in_gain=0.6:out_gain=0.8:delays=25|37:decays=0.4|0.3:speeds=0.8|1.1:depths=2|2",
+    "cave": "aecho=in_gain=1:out_gain=0.85:delays=90|190|330|520:decays=0.45|0.35|0.25|0.15,lowpass=f=6500",
+    "whisper": "highpass=f=900:p=2,afftfilt=real='hypot(re,im)*cos((random(0)*2-1)*2*3.14)':imag='hypot(re,im)*sin((random(1)*2-1)*2*3.14)':win_size=1024:overlap=0.75,"
+               "treble=g=5:f=6000:w=0.6,volume=4",
 }
 VOICE_PRESETS = {
     "off":     {"label": "कुछ नहीं (original)", "denoise": "off", "highpass": 0},
@@ -364,6 +384,8 @@ def voice_chain(cfg: dict | None, duration: float) -> str:
     if abs(v["pitch"]) >= 0.25:
         k = 2 ** (v["pitch"] / 12)
         f.append(f"asetrate=48000*{k:.5f},aresample=48000,atempo={1 / k:.5f}")
+    if VOICE_CHARACTERS.get(v.get("character") or "none"):
+        f.append(VOICE_CHARACTERS[v["character"]])
     if v["chorus"] > 0:
         c = v["chorus"]
         f.append(f"chorus=in_gain=0.6:out_gain={0.35 + 0.55 * c:.2f}:delays=55|68:decays={0.25 + 0.3 * c:.2f}|{0.2 + 0.25 * c:.2f}:speeds=0.25|0.4:depths=2|1.5")

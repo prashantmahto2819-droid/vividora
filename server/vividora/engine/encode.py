@@ -32,7 +32,9 @@ _KBPS = {360: 700, 480: 1200, 720: 2600, 1080: 5500, 1440: 9500, 2160: 17000}
 
 DEFAULT = {"resolution": "source", "width": 0, "height": 0, "fps": "source", "container": "mp4", "codec": "h264",
            "mode": "crf", "crf": 0, "bitrate_kbps": 0, "two_pass": False, "audio_codec": "aac", "audio_kbps": 192,
-           "sample_rate": 48000, "mono": False, "upscale": False, "quality": "final", "level": "standard"}
+           "sample_rate": 48000, "mono": False, "upscale": False, "quality": "final", "level": "standard",
+           "ten_bit": False}   # 10-bit output (HEVC / AV1 / VP9 only): smoother skies and gradients, a little slower; H.264 stays 8-bit so it plays everywhere
+TEN_BIT = ("h265", "av1", "vp9")
 # the simple "Quality" choice in the Export box: an offset on the codec's / platform's own CRF (lower CRF = cleaner, bigger)
 LEVELS = {"high": -3, "standard": 0, "small": 6}
 
@@ -79,12 +81,14 @@ def normalize(raw: dict | None) -> dict:
     e["sample_rate"] = 44100 if int(r.get("sample_rate") or 48000) == 44100 else 48000
     e["mono"] = bool(r.get("mono"))
     e["upscale"] = bool(r.get("upscale"))
+    e["ten_bit"] = bool(r.get("ten_bit")) and e["codec"] in TEN_BIT
     # draft = a quick look at the whole edit: 720p max, H.264 veryfast CRF 26, no denoise / stabilise
     e["quality"] = "draft" if r.get("quality") == "draft" else "final"
     if e["quality"] == "draft":
         e["codec"], e["mode"], e["two_pass"], e["crf"] = "h264", "crf", False, 26
         if e["container"] not in CODECS["h264"]["containers"]:
             e["container"] = "mp4"
+        e["ten_bit"] = False
         if e["resolution"] in ("1080p", "1440p", "2160p", "source") or (e["resolution"] == "custom" and min(e["width"], e["height"]) > 720):
             e["resolution"], e["width"], e["height"] = "720p", 0, 0
     return e
@@ -130,6 +134,11 @@ def plan(export: dict | None, preset: dict, src_meta: dict, fps_now: float) -> d
         vargs += ["-pix_fmt", "yuv420p", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2"]
     elif e["codec"] == "av1":
         vargs += ["-pix_fmt", "yuv420p", "-preset", "8"]
+    if e.get("ten_bit") and e["codec"] in TEN_BIT:
+        i = vargs.index("-pix_fmt")
+        vargs[i + 1] = "yuv420p10le"
+        if e["codec"] == "h265":
+            vargs += ["-profile:v", "main10"]
     if e["mode"] == "bitrate":
         kb = e["bitrate_kbps"]
         if e["codec"] == "vp9":

@@ -22,4 +22,11 @@ b = [encode.estimate_bytes({"level": lv}, pre, meta, 60) for lv in ("small", "st
 assert b[0] < b[1] < b[2], b                                                                # the size estimate follows
 r1080, r720 = encode.plan({"resolution": "1080p"}, pre, meta, 30), encode.plan({"resolution": "720p"}, pre, meta, 30)
 assert min(r1080["width"], r1080["height"]) == 1080 and min(r720["width"], r720["height"]) == 720
+# 10-bit: only HEVC / AV1 / VP9; H.264 and drafts stay 8-bit so every phone plays them
+assert encode.normalize({"codec": "h264", "ten_bit": True})["ten_bit"] is False
+assert encode.normalize({"codec": "h265", "ten_bit": True, "quality": "draft"})["ten_bit"] is False
+p10 = encode.plan({"codec": "h265", "ten_bit": True}, pre, meta, 30)["vargs"]
+assert "yuv420p10le" in p10 and "main10" in p10, p10
+assert "yuv420p" in encode.plan({"codec": "h265"}, pre, meta, 30)["vargs"]
+assert "yuv420p10le" in encode.plan({"codec": "av1", "ten_bit": True}, pre, meta, 30)["vargs"]
 print("OK")
