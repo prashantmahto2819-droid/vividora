@@ -1259,28 +1259,47 @@ function supBind(panel) {
 }
 // ── AI music: background music from a description (engine/aimusic.py, fal.ai — paid per minute of music) ──
 const AIM_MOODS = [["podcast", "Podcast के नीचे"], ["calm", "शांत / soft"], ["motivational", "Motivational / जोश"], ["corporate", "Corporate / साफ़-सुथरा"], ["lofi", "Lo-fi / chill"], ["emotional", "भावुक / emotional"], ["energetic", "तेज़ / energetic"], ["suspense", "Suspense / रहस्य"], ["indian", "भारतीय / Indian"], ["devotional", "भक्ति / peaceful"]];
-function aimState() { if (!E.aim) E.aim = { mood: "calm", text: "", secs: 0, busy: false, msg: "", err: "" }; if (!E.aim.secs) E.aim.secs = clamp(Math.round(outDur() || 60), 10, 180); return E.aim; }
+const AIM_GENRES = [["", "Genre — कोई नहीं"], ["bollywood", "Bollywood"], ["punjabi", "Punjabi / Bhangra"], ["sufi", "Sufi"], ["rap", "Desi rap"], ["edm", "EDM"], ["acoustic", "Acoustic"], ["phonk", "Phonk"], ["devotional", "भजन / Devotional"]];
+const AIM_LANGS = [["hi", "हिंदी"], ["en", "English"], ["pa", "Punjabi"], ["ur", "Urdu"], ["bn", "Bengali"], ["mr", "Marathi"], ["ta", "Tamil"], ["te", "Telugu"]];
+function aimState() { if (!E.aim) E.aim = { mood: "calm", text: "", secs: 0, busy: false, msg: "", err: "", engine: "", song: false, genre: "", lang: "hi", lyrics: "", info: null };
+  if (!E.aim.secs) E.aim.secs = clamp(Math.round(outDur() || 60), 10, 240);
+  if (!E.aim.info && !E.aim._loading) { E.aim._loading = true; E.ctx.api("GET", "/music/moods").then((r) => { E.aim.info = r; if (!E.aim.engine) E.aim.engine = r.engine; if (E.tab === "audio") { const pn = $("#ed-panel", E.root); const sc = pn?.scrollTop; renderPanel(); if (pn) pn.scrollTop = sc; } }).catch(() => {}); }
+  return E.aim; }
 function aimHtml(dis) {
-  const { esc } = E.ctx; const A = aimState();
-  return `<div class="box audioctl"><b>🎼 AI से नया music बनाओ</b> <span class="small muted">fal.ai · लगभग $${(0.02 * A.secs / 60).toFixed(3)}</span>
-    <p class="small muted">Library में मनचाहा गाना नहीं मिला? mood चुनें (या लिखें कैसा चाहिए) — बिना आवाज़ वाला नया background music बनकर Library में आ जाता है और इस video पर लग जाता है।</p>
+  const { esc } = E.ctx; const A = aimState(); const engs = A.info?.engines || []; const eng = engs.find((e) => e.id === A.engine) || engs[0];
+  const songs = eng ? eng.songs : true; const usd = eng ? eng.usd_min * A.secs / 60 : 0.02 * A.secs / 60;
+  return `<div class="box audioctl"><b>🎼 AI से नया music या गाना बनाओ</b> <span class="small muted">${usd ? "लगभग $" + usd.toFixed(3) : "free (अपना server)"}</span>
+    <p class="small muted">नया बना music copyright-free होता है। <b>Instrumental</b> = बिना आवाज़ का background; <b>गाना</b> = lyrics और आवाज़ के साथ (ACE-Step 1.5)। बनते ही Library में आता है और इस video पर लग जाता है।</p>
+    ${engs.length ? `<select id="aim-eng" ${dis} style="width:100%;margin-bottom:.35rem">${engs.map((e) => `<option value="${e.id}" ${e.id === A.engine ? "selected" : ""} ${e.ready ? "" : "disabled"}>${esc(e.label)}${e.ready ? "" : " — सेट नहीं"}</option>`).join("")}</select>` : ""}
+    <div class="irow" style="gap:.35rem;margin-bottom:.35rem"><label class="small"><input type="radio" name="aim-kind" value="0" ${A.song ? "" : "checked"} ${dis}> Instrumental</label>
+      <label class="small" ${songs ? "" : 'style="opacity:.45" title="यह engine सिर्फ़ instrumental बनाता है"'}><input type="radio" name="aim-kind" value="1" ${A.song && songs ? "checked" : ""} ${songs ? dis : "disabled"}> 🎤 गाना (lyrics के साथ)</label></div>
     <div class="irow" style="flex-wrap:wrap;gap:.35rem;align-items:center"><select id="aim-mood" ${dis}>${AIM_MOODS.map(([k, l]) => `<option value="${k}" ${A.mood === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <label class="small"><input type="number" id="aim-secs" min="10" max="180" step="5" value="${A.secs}" style="width:64px" ${dis}> s</label></div>
-    <input id="aim-text" value="${esc(A.text)}" placeholder="और बताना हो तो: जैसे “हल्की बाँसुरी, धीमी ताल” (ज़रूरी नहीं)" style="width:100%;margin-top:.35rem" ${dis}>
-    <div class="irow" style="margin-top:.4rem"><button class="btn" id="aim-go" ${dis} ${A.busy ? "disabled" : ""}>${A.busy ? "⏳ " + esc(A.msg || "बन रहा है…") : "🎼 music बनाओ"}</button></div>
+      <select id="aim-genre" ${dis}>${AIM_GENRES.map(([k, l]) => `<option value="${k}" ${A.genre === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label class="small"><input type="number" id="aim-secs" min="10" max="${eng && eng.id === "cassette" ? 180 : 240}" step="5" value="${A.secs}" style="width:64px" ${dis}> s</label></div>
+    <input id="aim-text" value="${esc(A.text)}" placeholder="${A.song ? "गाना किस बारे में: जैसे “माँ का प्यार”, “दोस्ती”, “gym motivation”" : "और बताना हो तो: जैसे “हल्की बाँसुरी, धीमी ताल” (ज़रूरी नहीं)"}" style="width:100%;margin-top:.35rem" ${dis}>
+    ${A.song && songs ? `<div class="irow" style="gap:.35rem;margin-top:.35rem"><select id="aim-lang" ${dis}>${AIM_LANGS.map(([k, l]) => `<option value="${k}" ${A.lang === k ? "selected" : ""}>${l}</option>`).join("")}</select><span class="small muted">आवाज़ की भाषा</span></div>
+      <textarea id="aim-lyrics" rows="5" style="width:100%;margin-top:.35rem;font-size:.82rem" placeholder="Lyrics खुद लिखें — [Verse] [Chorus] जैसे टैग अलग line में। ख़ाली छोड़ें तो AI ऊपर के topic पर नए lyrics लिखेगा${A.info && !A.info.ai_lyrics ? " (इसके लिए Gemini/Claude key चाहिए)" : ""}." ${dis}>${esc(A.lyrics)}</textarea>` : ""}
+    <div class="irow" style="margin-top:.4rem"><button class="btn" id="aim-go" ${dis} ${A.busy ? "disabled" : ""}>${A.busy ? "⏳ " + esc(A.msg || "बन रहा है…") : A.song && songs ? "🎤 गाना बनाओ" : "🎼 music बनाओ"}</button></div>
     ${A.err ? `<p class="small" style="color:var(--bad,#e66)">${A.err.includes("API & Keys") ? esc(A.err).replace("API &amp; Keys", `<a href="#/api">API &amp; Keys</a>`) : esc(A.err)}</p>` : ""}</div>`;
 }
 function aimBind(panel) {
   const A = aimState(); const { api, toast } = E.ctx; const fx = E.rs.effects; const re = () => { const sc = panel.scrollTop; renderPanel(); panel.scrollTop = sc; };
   const m = $("#aim-mood", panel); if (!m) return; m.onchange = () => { A.mood = m.value; };
-  const sc_ = $("#aim-secs", panel); sc_.onchange = () => { A.secs = clamp(Math.round(+sc_.value || 60), 10, 180); re(); };
+  const eg = $("#aim-eng", panel); if (eg) eg.onchange = () => { A.engine = eg.value; re(); };
+  const gn = $("#aim-genre", panel); gn.onchange = () => { A.genre = gn.value; };
+  $$("input[name=aim-kind]", panel).forEach((r) => (r.onchange = () => { A.song = r.value === "1" && r.checked; re(); }));
+  const lg = $("#aim-lang", panel); if (lg) lg.onchange = () => { A.lang = lg.value; };
+  const ly = $("#aim-lyrics", panel); if (ly) ly.oninput = () => { A.lyrics = ly.value; };
+  const sc_ = $("#aim-secs", panel); sc_.onchange = () => { A.secs = clamp(Math.round(+sc_.value || 60), 10, +sc_.max || 240); re(); };
   const tx = $("#aim-text", panel); tx.oninput = () => { A.text = tx.value; };
   $("#aim-go", panel).onclick = async () => { A.busy = true; A.err = ""; A.msg = "शुरू…"; re();
-    try { const { job } = await api("POST", "/music/generate", { mood: A.mood, text: A.text, seconds: A.secs, project_id: E.pid }); const pid = E.pid;
+    try { const { job } = await api("POST", "/music/generate", { mood: A.mood, genre: A.genre, text: A.text, seconds: A.secs, project_id: E.pid, engine: A.engine || undefined, song: A.song, lyrics: A.song ? A.lyrics : "", language: A.lang }); const pid = E.pid;
       for (;;) { await new Promise((r) => setTimeout(r, 2000)); if (E.pid !== pid) return; const j = await api("GET", `/visuals/jobs/${job}`);
+        if (j.lyrics && !A.lyrics) { A.lyrics = j.lyrics; }
         if (j.status === "running") { if (j.message !== A.msg) { A.msg = j.message; const b = $("#aim-go", E.root); if (b) b.textContent = "⏳ " + A.msg; } continue; }
         if (j.status === "error") throw new Error(j.error || "नहीं हो पाया");
         const it = j.item; E.lib = E.lib || []; if (!E.lib.some((y) => y.id === it.id)) E.lib.unshift(it);
+        if (it.meta?.lyrics) A.lyrics = it.meta.lyrics;
         fx.music = { ...(fx.music || {}), id: it.id }; touch(); toast(`🎼 “${it.name}” बन गया और background music में लग गया — ▶ चलाकर सुनें (पसंद न आए तो दोबारा बनाएँ)`, 6000); break; }
     } catch (err) { A.err = err.message; }
     A.busy = false; re(); };

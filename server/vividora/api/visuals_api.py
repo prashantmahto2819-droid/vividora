@@ -274,13 +274,23 @@ def _music(job_id: str, ws: str, user_id: str, opts: dict) -> None:
         from ..engine import aimusic
         from .library import _add_file, _view
         with tempfile.TemporaryDirectory(prefix="vividora-aimusic-") as d:
-            st["message"] = "fal.ai पर music बन रहा है… (आधे से एक मिनट)"
-            out = aimusic.generate(opts["prompt"], opts["seconds"], Path(d) / "ai_music.mp3")
+            lyrics = opts.get("lyrics") or ""
+            if opts.get("song") and not lyrics:
+                st["message"] = "AI lyrics लिख रहा है…"
+                lyrics = aimusic.write_lyrics(opts.get("topic") or opts["prompt"], opts.get("language") or "hi", opts["seconds"])
+                st["lyrics"] = lyrics
+            eng = opts.get("engine") or aimusic.default_engine()
+            st["message"] = ("अपने ACE-Step server पर" if eng == "ace_self" else "fal.ai पर") + (" गाना" if opts.get("song") else " music") + " बन रहा है… (आधे से दो मिनट)"
+            out = aimusic.generate(opts["prompt"], opts["seconds"], Path(d) / "ai_music.mp3", engine=eng, lyrics=lyrics if opts.get("song") else "",
+                                   language=opts.get("language") or "", bpm=opts.get("bpm"))
             st["message"] = "Library में रख रहा हूँ…"
-            item = _add_file(ws, user_id, "music", out, name=opts["name"], tags=",".join(x for x in ("ai", opts.get("mood") or "") if x),
-                             source="ai", license="AI-generated (fal.ai) — अपने video में इस्तेमाल के लिए", channel_id=opts.get("channel_id"), move=True)
+            eng_label = {"ace": "ACE-Step 1.5 via fal.ai", "ace_self": "ACE-Step 1.5 (self-hosted)"}.get(eng, "fal.ai")
+            item = _add_file(ws, user_id, "music", out, name=opts["name"],
+                             tags=",".join(x for x in ("ai", "song" if opts.get("song") else "", opts.get("mood") or "", opts.get("genre") or "") if x),
+                             source="ai", license=f"AI-generated ({eng_label}) — नया बना, copyright-free; अपने video में इस्तेमाल करें", channel_id=opts.get("channel_id"), move=True)
         with db.tx() as c:
-            db.update(c, "library", item["id"], {"meta": {**(item.get("meta") or {}), "ai_prompt": opts["prompt"][:400]}})
+            db.update(c, "library", item["id"], {"meta": {**(item.get("meta") or {}), "ai_prompt": opts["prompt"][:400], "ai_engine": eng,
+                                                          **({"lyrics": lyrics[:3000]} if opts.get("song") else {})}})
         st.update(status="done", message="तैयार", item=_view(db.get("library", item["id"])))
     except Exception as e:  # noqa: BLE001 — the job reports it
         log.info("ai music failed: %s", e)
@@ -296,23 +306,35 @@ async def music_generate(request: Request, user: dict):
     from ..engine import aimusic
     d = await body(request)
     rate_limit(request, "music_generate", 10)
-    if not aimusic.ready():
-        raise ApiError(409, "fal.ai की key नहीं है — Settings → API & Keys में FAL_KEY डालें (music का दाम: लगभग $0.02 प्रति मिनट)")
+    eng = d.get("engine") if d.get("engine") in aimusic.ENGINES else aimusic.default_engine()
+    if not aimusic.ready(eng):
+        raise ApiError(409, "ACE-Step server का पता (ACESTEP_URL) नहीं है" if eng == "ace_self"
+                       else "fal.ai की key नहीं है — Settings → API & Keys में FAL_KEY डालें (music का दाम: लगभग $0.02–0.04 प्रति मिनट)")
     mood = d.get("mood") if d.get("mood") in aimusic.MOODS else None
+    genre = d.get("genre") if d.get("genre") in aimusic.GENRES else None
+    song = bool(d.get("song")) and eng != "cassette"
+    language = d.get("language") if d.get("language") in aimusic.LANGS else "hi"
+    lyrics = aimusic.clean_lyrics(d.get("lyrics")) if song else ""
     try:
-        seconds = max(10.0, min(180.0, float(d.get("seconds") or 60)))
+        seconds = max(10.0, min(240.0 if eng != "cassette" else 180.0, float(d.get("seconds") or 60)))
     except (TypeError, ValueError):
         raise ApiError(422, "seconds संख्या होनी चाहिए")
     text = str(d.get("text") or "")[:300]
-    if not mood and not text.strip():
-        raise ApiError(422, "mood चुनें या लिखें कि कैसा music चाहिए")
+    if not mood and not genre and not text.strip():
+        raise ApiError(422, "mood / genre चुनें या लिखें कि कैसा music चाहिए")
+    if song and not lyrics:
+        from ..engine import llm
+        if not llm.available():
+            raise ApiError(422, "गाने के lyrics लिखें (AI lyrics के लिए Gemini/Claude key चाहिए)")
     channel = None
     if d.get("project_id"):
         p = db.get("projects", str(d["project_id"]))
         channel = p.get("channel_id") if p and p["workspace_id"] == user["workspace_id"] else None
-    label = aimusic.MOODS[mood][0].split(" / ")[0] if mood else text[:30]
-    opts = {"prompt": aimusic.build_prompt(mood, text), "seconds": seconds, "mood": mood, "channel_id": channel,
-            "name": (str(d.get("name") or "").strip() or f"AI music · {label} · {int(seconds)}s")[:100]}
+    label = aimusic.MOODS[mood][0].split(" / ")[0] if mood else (genre or text[:30])
+    opts = {"prompt": aimusic.build_prompt(mood, text, genre=genre, vocals=song, language=language), "seconds": seconds, "mood": mood,
+            "genre": genre, "channel_id": channel, "engine": eng, "song": song, "lyrics": lyrics, "language": language,
+            "topic": text or label, "bpm": d.get("bpm"),
+            "name": (str(d.get("name") or "").strip() or f"AI {'गाना' if song else 'music'} · {label} · {int(seconds)}s")[:100]}
     ws = user["workspace_id"]
     with _LOCK:
         if any(j["ws"] == ws and j["status"] == "running" and j.get("source") == "ai_music" for j in _JOBS.values()):
@@ -320,13 +342,16 @@ async def music_generate(request: Request, user: dict):
         job_id = db.new_id()
         _JOBS[job_id] = {"ws": ws, "status": "running", "message": "शुरू…", "source": "ai_music", "started": time.time()}
     threading.Thread(target=_music, args=(job_id, ws, user["id"], opts), daemon=True).start()
-    return ok({"job": job_id, "usd": aimusic.estimate_usd(seconds)}, status=202)
+    return ok({"job": job_id, "usd": aimusic.estimate_usd(seconds, eng)}, status=202)
 
 
 @require("viewer")
 async def music_moods(request: Request, user: dict):
     from ..engine import aimusic
-    return ok({"ready": aimusic.ready(), "usd_per_min": aimusic.estimate_usd(60), "moods": [{"id": k, "label": v[0]} for k, v in aimusic.MOODS.items()]})
+    from ..engine import llm
+    return ok({"ready": any(e["ready"] for e in aimusic.engines()), "usd_per_min": aimusic.estimate_usd(60), "engine": aimusic.default_engine(),
+               "engines": aimusic.engines(), "genres": list(aimusic.GENRES), "languages": aimusic.LANGS, "ai_lyrics": bool(llm.available()),
+               "moods": [{"id": k, "label": v[0]} for k, v in aimusic.MOODS.items()]})
 
 
 _SCANS: dict[tuple, dict] = {}      # (file, mtime) → speakers.scan result; a second plan with another style is instant

@@ -20,7 +20,7 @@ from starlette.routing import Route
 
 from .. import db, service, storage
 from ..security import media_token, read_token
-from .deps import ApiError, ok, require, require_worker
+from .deps import ApiError, ok, rate_limit, require, require_worker
 
 KINDS = {
     "music": {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".mp4", ".mov", ".webm", ".opus"},  # a reel's video works as the song
@@ -341,6 +341,49 @@ def _yt_extract_audio(url: str, dst: Path) -> Path:
     raise ApiError(502, "yt-dlp ने कोई audio file नहीं बनाई")
 
 
+# ---- ccMixter.org: CC-licensed instrumentals (attribution licence — credit in the description) ----
+def _ps_seconds(ps) -> float | None:
+    try:
+        parts = [float(x) for x in str(ps or "").split(":")]
+    except ValueError:
+        return None
+    sec = 0.0
+    for x in parts:
+        sec = sec * 60 + x
+    return sec or None
+
+
+def ccmixter_items(rows) -> list[dict]:
+    """ccMixter query rows → search results. Only licences that allow monetised use (BY, BY-SA, CC0/PD)."""
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        lic_url = str(r.get("license_url") or "").lower()
+        if not lic_url or "-nc" in lic_url or "/nc" in lic_url or "-nd" in lic_url or "sampling" in lic_url:
+            continue
+        mp3 = next((f for f in (r.get("files") or []) if isinstance(f, dict) and str(f.get("download_url") or "").lower().split("?")[0].endswith(".mp3")), None)
+        if not mp3:
+            continue
+        url = str(mp3["download_url"])
+        if url.startswith("http://"):
+            url = "https://" + url[7:]
+        ps = (mp3.get("file_format_info") or {}).get("ps") if isinstance(mp3.get("file_format_info"), dict) else None
+        creator = r.get("user_real_name") or r.get("user_name") or ""
+        lic = r.get("license_name") or ("CC0" if "zero" in lic_url or "publicdomain" in lic_url else "CC BY")
+        out.append({"title": r.get("upload_name") or "untitled", "url": url, "preview": url, "duration": _ps_seconds(ps),
+                    "license": f"{lic} — credit: {creator} (ccMixter)", "creator": creator, "page": r.get("file_page_url"),
+                    "attribution": f'"{r.get("upload_name") or ""}" by {creator} (ccmixter.org) — {lic} {r.get("license_url") or ""}'.strip(),
+                    "kind": "music", "source": "ccmixter"})
+    return out
+
+
+def _ccmixter_search(q: str) -> list[dict]:
+    rows = _http_json("https://ccmixter.org/api/query?f=json&limit=40&tags=instrumental&type=all&s="
+                      + urllib.parse.quote(q) + "&search_type=any")
+    return ccmixter_items(rows)
+
+
 # ---- Freesound.org helpers ----
 
 def _freesound_search(q: str) -> list[dict]:
@@ -573,7 +616,7 @@ def _jamendo_item(r: dict, allow_nc: bool = False) -> dict | None:
 
 @require("viewer")
 async def search_free(request: Request, user: dict):
-    """Search free libraries. source: openverse-audio | openverse-sfx | openverse-image | pixabay-video | pixabay-image | jamendo | jamendo-nc | youtube-audio | freesound | tenor | tenor-gif | tenor-trending"""
+    """Search free libraries. source: openverse-audio | ccmixter | openverse-sfx | openverse-image | pixabay-video | pixabay-image | jamendo | jamendo-nc | youtube-audio | freesound | tenor | tenor-gif | tenor-trending"""
     src = request.query_params.get("source", "openverse-audio")
     q = (request.query_params.get("q") or "").strip()[:100]
     if not q:
@@ -628,6 +671,8 @@ async def search_free(request: Request, user: dict):
             out.extend(_yt_search(q))
         elif src == "freesound":
             out.extend(_freesound_search(q))
+        elif src == "ccmixter":
+            out.extend(_ccmixter_search(q))
         elif src == "tenor" or src == "tenor-sticker":
             out.extend(_tenor_search(q, kind="sticker"))
         elif src == "tenor-gif":
@@ -1069,6 +1114,127 @@ async def worker_file(request: Request):
 
 
 
+# ---- any public reel / short / video link → its audio (montage "song from a link") ----
+LINK_HOSTS = ("instagram.com", "youtube.com", "youtu.be", "facebook.com", "fb.watch", "x.com", "twitter.com", "tiktok.com",
+              "snapchat.com", "mojapp.in", "sharechat.com", "myjosh.in", "vimeo.com", "dailymotion.com", "soundcloud.com", "threads.net")
+
+
+def link_ok(url: str) -> bool:
+    u = urllib.parse.urlparse(str(url or "").strip())
+    host = (u.hostname or "").lower()
+    return u.scheme in ("http", "https") and any(host == h or host.endswith("." + h) for h in LINK_HOSTS)
+
+
+def _link_audio(url: str, dst: Path, run=subprocess.run) -> tuple[Path, dict]:
+    """yt-dlp → (mp3 path, {title, uploader, duration}). Instagram sometimes wants a login: put a cookies.txt
+    (Netscape format, exported from a logged-in browser) at YTDLP_COOKIES and it is used for every link."""
+    cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-x", "--audio-format", "mp3", "--audio-quality", "192K",
+           "--max-filesize", "200M", "--no-simulate", "--print", "%(title)s\t%(uploader)s\t%(duration)s",
+           "-o", str(dst / "song.%(ext)s")]
+    ck = os.getenv("YTDLP_COOKIES") or str(Path(os.getenv("DATA_ROOT", "./data")) / "ytdlp-cookies.txt")
+    if Path(ck).exists():
+        cmd += ["--cookies", ck]
+    try:
+        proc = run(cmd + [url], capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        raise ApiError(504, "link से audio निकालने में बहुत समय लगा — फिर कोशिश करें")
+    except OSError:
+        raise ApiError(502, "yt-dlp नहीं मिला — server image दोबारा build करें")
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip()
+        if any(k in err.lower() for k in ("login", "cookies", "rate-limit", "private", "not available")):
+            raise ApiError(502, "यह link खुला नहीं (private / login माँग रहा है)। Reel public हो, या server पर Instagram की cookies.txt रखें "
+                                "(docs/montage-link.md) — या गाना download करके upload कर दें। " + err[-160:])
+        raise ApiError(502, "link से audio नहीं निकला: " + err[-200:])
+    info = {}
+    line = next((ln for ln in (proc.stdout or "").splitlines() if "\t" in ln), "")
+    if line:
+        t, up, du = (line.split("\t") + ["", "", ""])[:3]
+        info = {"title": t.strip()[:120], "uploader": up.strip()[:80] if up.strip() != "NA" else ""}
+        try:
+            info["duration"] = float(du)
+        except ValueError:
+            pass
+    for f in sorted(dst.iterdir()):
+        if f.suffix.lower() in {".mp3", ".m4a", ".opus", ".ogg", ".wav"}:
+            return f, info
+    raise ApiError(502, "link से कोई audio file नहीं बनी")
+
+
+@require("editor")
+async def import_link(request: Request, user: dict):
+    """POST {url, title?, scope?} → the link's audio as Library music (meta.song_link = url, so a silent montage can
+    point back to the original sound)."""
+    import tempfile
+    data = json.loads(await request.body() or b"{}")
+    url = str(data.get("url") or "").strip()
+    if not link_ok(url):
+        raise ApiError(422, "Instagram / YouTube / Facebook / X वगैरह का पूरा link डालें (https://…)")
+    from .teams_api import check_scope
+    scope = check_scope(user, data.get("scope"))
+
+    def work():
+        with tempfile.TemporaryDirectory(prefix="vividora-link-") as td:
+            f, info = _link_audio(url, Path(td))
+            name = (str(data.get("title") or "").strip() or info.get("title") or "Reel audio")[:110]
+            host = urllib.parse.urlparse(url).netloc.replace("www.", "")
+            item = _add_file(user["workspace_id"], user["id"], "music", f, name=name, tags="reel,link,trending",
+                             source="link", license=f"{host} से — copyright गाने के मालिक का; silent export करके app में गाना लगाएँ",
+                             move=True, scope=scope, channel_id=data.get("channel_id") or None)
+            meta = {**(item.get("meta") or {}), "song_link": url, "link_title": info.get("title", ""), "link_uploader": info.get("uploader", "")}
+            with db.tx() as c:
+                db.update(c, "library", item["id"], {"meta": meta})
+            item["meta"] = meta
+            return item
+    item = await run_in_threadpool(work)
+    return ok(_view(item), 201)
+
+
+@require("viewer")
+async def sfx_ai_info(request: Request, user: dict):
+    from ..engine import aisfx
+    return ok({"ready": aisfx.ready(), "ideas": aisfx.IDEAS, "usd_5s": aisfx.estimate_usd(5)})
+
+
+@require("editor")
+async def sfx_ai(request: Request, user: dict):
+    """POST {text, seconds?: 0.5–22, loop?, name?, scope?} → a new AI sound effect in the Library (kind sfx)."""
+    import tempfile
+    from ..engine import aisfx, meter
+    from .teams_api import check_scope
+    data = json.loads(await request.body() or b"{}")
+    rate_limit(request, "sfx_ai", 20)
+    text = " ".join(str(data.get("text") or "").split())[:300]
+    if not text:
+        raise ApiError(422, "लिखें कि कैसी आवाज़ चाहिए — जैसे “whoosh transition”")
+    if not aisfx.ready():
+        raise ApiError(409, "fal.ai की key नहीं है — Settings → API & Keys में FAL_KEY डालें (लगभग $0.01 प्रति 5 सेकंड)")
+    try:
+        secs = float(data["seconds"]) if data.get("seconds") not in (None, "", 0) else None
+    except (TypeError, ValueError):
+        raise ApiError(422, "seconds संख्या होनी चाहिए")
+    scope = check_scope(user, data.get("scope"))
+    name = (str(data.get("name") or "").strip() or f"AI SFX · {text[:40]}")[:100]
+
+    def work():
+        with tempfile.TemporaryDirectory(prefix="vividora-sfx-") as td:
+            f = aisfx.generate(text, Path(td) / (storage.safe_name(text[:40], "sfx") + ".mp3"), seconds=secs, loop=bool(data.get("loop")))
+            item = _add_file(user["workspace_id"], user["id"], "sfx", f, name=name, tags="ai,sfx" + (",loop" if data.get("loop") else ""),
+                             source="ai", license="AI-generated (ElevenLabs SFX via fal.ai) — नया बना, अपने video में इस्तेमाल करें", move=True, scope=scope)
+            meta = {**(item.get("meta") or {}), "ai_prompt": text}
+            with db.tx() as c:
+                db.update(c, "library", item["id"], {"meta": meta})
+            item["meta"] = meta
+            return item
+    try:
+        item = await run_in_threadpool(work)
+    except meter.SpendCap as e:
+        raise ApiError(402, str(e))
+    except (ValueError, RuntimeError) as e:
+        raise ApiError(502, str(e)[:300])
+    return ok(_view(item), 201)
+
+
 @require("editor")
 async def shape_preview(request: Request, user: dict):
     """POST a shape spec → small PNG (live preview while the shape is being designed)."""
@@ -1111,6 +1277,9 @@ routes = [
     Route("/library/import-sfx-dir", import_sfx_dir, methods=["POST"]),
     Route("/library/search", search_free),
     Route("/library/import", import_free, methods=["POST"]),
+    Route("/library/from-link", import_link, methods=["POST"]),
+    Route("/library/sfx-ai", sfx_ai_info),
+    Route("/library/sfx-ai", sfx_ai, methods=["POST"]),
     Route("/library/trending", trending),
     Route("/library/import-playlist", import_playlist, methods=["POST"]),
     Route("/library/analyze-music", analyze_music, methods=["POST"]),

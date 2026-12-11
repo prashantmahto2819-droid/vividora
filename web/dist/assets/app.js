@@ -618,7 +618,9 @@ function newView() {
       <div class="drop" id="mo-drop"><input type="file" id="mo-files" accept="video/*,image/*,.mov,.mkv" multiple hidden><b>Clips और photos यहाँ छोड़ें, या click करके चुनें</b><br><span class="muted small">छोटे-बड़े, किसी भी ratio के — best हिस्से अपने-आप चुने जाएँगे</span><div id="mo-fnames" class="small" style="margin-top:.5rem"></div></div>
       <div class="row" style="gap:1rem;flex-wrap:wrap;align-items:flex-end;margin-top:.75rem">
         <div class="field" style="flex:1;min-width:220px"><label>Song / music</label><label class="btn small" style="display:inline-flex">गाना चुनें (mp3, m4a, या reel का mp4)<input type="file" id="mo-song" accept="audio/*,video/mp4,.m4a,.mp3,.wav" hidden></label> <span id="mo-songname" class="small muted"></span>
-          <select id="mo-libsong" style="margin-top:.4rem"><option value="">…या library का music</option></select></div>
+          <select id="mo-libsong" style="margin-top:.4rem"><option value="">…या library का music</option></select>
+          <div class="row" style="gap:.4rem;margin-top:.4rem;flex-wrap:nowrap"><input id="mo-reel" placeholder="…या 🔗 viral reel / Short का link — उसी का audio लगेगा" style="flex:1;min-width:0"><button type="button" class="btn small" id="mo-reel-go">🎵 Audio लें</button></div>
+          <div id="mo-reel-st" class="small muted" style="margin-top:.25rem"></div></div>
         <div class="field"><label>Format</label><select id="mo-preset"><option value="ig-reel">9:16 Reel / Short</option><option value="yt-short">9:16 YouTube Short</option><option value="yt-long">16:9 YouTube</option></select></div>
         <div class="field"><label>लंबाई</label><select id="mo-len">${[[15, "15s"], [30, "30s"], [60, "60s"], [0, "पूरा song"]].map(([n, l]) => `<option value="${n}" ${n === 30 ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div class="field"><label>🎨 Theme</label><select id="mo-theme"><option value="">Auto (song के हिसाब से)</option></select></div>
@@ -668,7 +670,19 @@ function bindNew() {
   moDrop.ondrop = (e) => { e.preventDefault(); moDrop.classList.remove("over"); moFiles.push(...[...e.dataTransfer.files].filter((f) => /^(video|image)\//.test(f.type) || /\.(mov|mkv|mp4|jpe?g|png|webp)$/i.test(f.name))); moShow(); };
   moIn.onchange = () => { moFiles.push(...moIn.files); moIn.value = ""; moShow(); };
   $("#mo-silent").onchange = (e) => { $("#mo-link-row").style.display = e.target.checked ? "" : "none"; };
-  $("#mo-song").onchange = (e) => { moSong = e.target.files[0] || null; $("#mo-songname").textContent = moSong ? moSong.name : ""; };
+  $("#mo-song").onchange = (e) => { moSong = e.target.files[0] || null; $("#mo-songname").textContent = moSong ? moSong.name : ""; if (moSong) { reelSong = null; $("#mo-reel-st").textContent = ""; } };
+  // a viral reel's link: its audio becomes the montage song (Instagram, YouTube Shorts, Facebook, X …)
+  let reelSong = null, reelBusy = null;
+  const reelFetch = () => { const u = $("#mo-reel").value.trim(); if (!u) return Promise.resolve(null); if (reelSong && reelSong.url === u) return Promise.resolve(reelSong.item); if (reelBusy) return reelBusy;
+    const st = $("#mo-reel-st"), b = $("#mo-reel-go"); b.disabled = true; st.innerHTML = "⏳ link से audio निकाल रहा हूँ… (10–60 सेकंड)";
+    reelBusy = api("POST", "/library/from-link", { url: u, channel_id: S.channel }).then((it) => { reelSong = { url: u, item: it };
+      st.innerHTML = `✓ <b>${esc(it.name)}</b> · ${it.meta?.duration ? fmtDur(it.meta.duration) : ""} — यही गाना लगेगा (Library में भी रख दिया)`;
+      moSong = null; $("#mo-songname").textContent = ""; $("#mo-libsong").value = "";
+      const sil = $("#mo-silent"); if (!sil.checked) { sil.checked = true; sil.onchange({ target: sil }); } if (!$("#mo-link").value) $("#mo-link").value = u;
+      return it; }).catch((e) => { st.innerHTML = `<span style="color:var(--red,#e5534b)">${esc(e.message)}</span>`; throw e; }).finally(() => { reelBusy = null; b.disabled = false; });
+    return reelBusy; };
+  $("#mo-reel-go").onclick = () => reelFetch().catch(() => {});
+  $("#mo-reel").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); reelFetch().catch(() => {}); } };
   if (/type=montage/.test(location.hash)) { const r = document.querySelector('input[name=ptype][value=montage]'); if (r) { r.checked = true; r.onchange(); } }
   $("#new").onsubmit = async (e) => {
     e.preventDefault();
@@ -676,14 +690,16 @@ function bindNew() {
     if (ptype === "montage") {
       const auto = $("#mo-auto").checked; const libSong = $("#mo-libsong").value;
       if (auto && !moFiles.length) return toast("पहले clips/photos चुनें");
-      if (auto && !moSong && !libSong) return toast("गाना चुनें (या library का music)");
+      let reelItem = null;
+      if (!moSong && !libSong && $("#mo-reel").value.trim()) { try { reelItem = await reelFetch(); } catch { return; } }
+      if (auto && !moSong && !libSong && !reelItem) return toast("गाना चुनें — file, library का music या reel का link");
       $("#start").disabled = true; const prog = $("#up-progress");
       try {
         const p = await api("POST", "/projects", { title: f.title.value, language: f.language.value, kind: "montage", channel_id: S.channel });
         const ids = [];
         for (let n = 0; n < moFiles.length; n++) { const fl = moFiles[n]; const kind = fl.type.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(fl.name) ? "image" : "broll";
           const d = await libPut(kind, fl, (pc) => { prog.innerHTML = `<p class="small muted">Clip ${n + 1}/${moFiles.length} upload — ${pc}%</p><div class="progress"><i style="width:${pc}%"></i></div>`; }); ids.push({ id: d.id, duration: d.meta?.duration }); }
-        let music = libSong;
+        let music = libSong || reelItem?.id;
         if (moSong) { const d = await libPut("music", moSong, (pc) => { prog.innerHTML = `<p class="small muted">गाना upload — ${pc}%</p><div class="progress"><i style="width:${pc}%"></i></div>`; }); music = d.id; }
         if (auto) { await api("POST", `/projects/${p.id}/montage`, { mode: "auto", replan: true, auto_render: true, plan: null, clips: ids, music, preset: $("#mo-preset").value, max_seconds: +$("#mo-len").value, look: "auto", pace: "auto", effects_level: "auto", reframe: "smart", slowmo: true, texts: [], theme: $("#mo-theme").value || "", intro: !!$("#mo-theme").value, outro: false, beat_only: $("#mo-silent").checked, song_link: $("#mo-silent").checked ? $("#mo-link").value.trim() : "" }); toast("Clips देखे जा रहे हैं → beat plan → video ⏳"); }
         go("/projects/" + p.id);
@@ -1274,8 +1290,8 @@ function libraryView() {
   const counts = Object.fromEntries(LIBCATS.map(([k, , c]) => [k, all.filter((x) => !c || ((!c.kind || x.kind === c.kind) && (!c.tag || (`,${x.tags},`).includes(`,${c.tag},`)) && (!c.source || x.source === c.source))).length]));
   return `<div class="pghead"><h1>Library</h1><span class="row">${S.user.role === "admin" ? `<button class="btn small quiet" id="lib-starter" title="Starter pack के जो items नहीं हैं, उन्हें फिर से जोड़ें">Starter pack फिर जोड़ें</button>` : ""}${canEdit ? `<label class="btn small primary">Upload करें<input type="file" id="lib-up" multiple hidden></label>` : ""}</span></div>
     <p class="muted small">हर project और Autopilot यहीं से music, SFX, stickers, frames और LUTs लेता है। सब free और licence-safe है — हर item पर उसका licence लिखा है। Starter pack Vividora का अपना है (CC0), साथ में Noto Emoji (Apache) और Simple Icons (CC0)।</p>
-    <div class="libtabs"><button class="${!["web", "trending", "shapes"].includes(S.libMode) ? "on" : ""}" data-lm="mine">मेरी library (${all.length})</button><button class="${S.libMode === "web" ? "on" : ""}" data-lm="web">Free online खोजें</button><button class="${S.libMode === "trending" ? "on" : ""}" data-lm="trending">Trending Music</button>${canEdit ? `<button class="${S.libMode === "shapes" ? "on" : ""}" data-lm="shapes">◆ Shapes बनाएँ</button>` : ""}</div>
-    ${S.libMode === "web" ? libWebView() : S.libMode === "trending" ? libTrendingView() : S.libMode === "shapes" ? libShapesView() : `<div class="libbar"><input id="lib-q" placeholder="खोजें — जैसे fire, subscribe, whoosh, frame" value="${esc(S.libQ || "")}">
+    <div class="libtabs"><button class="${!["web", "trending", "shapes", "ai"].includes(S.libMode) ? "on" : ""}" data-lm="mine">मेरी library (${all.length})</button><button class="${S.libMode === "web" ? "on" : ""}" data-lm="web">Free online खोजें</button><button class="${S.libMode === "trending" ? "on" : ""}" data-lm="trending">Trending Music</button>${canEdit ? `<button class="${S.libMode === "ai" ? "on" : ""}" data-lm="ai">🤖 AI music · SFX</button><button class="${S.libMode === "shapes" ? "on" : ""}" data-lm="shapes">◆ Shapes बनाएँ</button>` : ""}</div>
+    ${S.libMode === "web" ? libWebView() : S.libMode === "trending" ? libTrendingView() : S.libMode === "shapes" ? libShapesView() : S.libMode === "ai" ? libAiView() : `<div class="libbar"><input id="lib-q" placeholder="खोजें — जैसे fire, subscribe, whoosh, frame" value="${esc(S.libQ || "")}">
       ${canEdit ? `<select id="lib-upkind" title="Upload किस category में हो">${["music", "sfx", "sticker", "image", "broll", "frame", "logo", "lut", "voice"].map((k) => `<option ${S.libUpKind === k ? "selected" : ""}>${k}</option>`).join("")}</select>` : ""}</div>
     <div class="libcats libscopes"><button class="${!S.libScope ? "on" : ""}" data-lscope="">📚 सब folders</button>${libScopes().map((sc) => `<button class="${S.libScope === sc.id ? "on" : ""}" data-lscope="${esc(sc.id)}">${esc(sc.label)} <i>${all.filter((x) => (x.scope || "ws") === sc.id).length}</i></button>`).join("")}
       ${canEdit ? `<span class="small muted" style="align-self:center;margin-left:.4rem">Upload जाएगा: <b>${esc(libScopeLabel(libUpScope()))}</b></span>` : ""}</div>
@@ -1285,7 +1301,7 @@ function libraryView() {
 }
 function libWebView() {
   const r = S.libWeb || [];
-  return `<div class="libbar"><select id="lw-src"><option value="openverse-audio" ${S.lwSrc === "openverse-audio" ? "selected" : ""}>Music — Openverse (CC, key नहीं चाहिए)</option><option value="openverse-sfx" ${S.lwSrc === "openverse-sfx" ? "selected" : ""}>Sound effects — Openverse (CC, key नहीं चाहिए)</option><option value="openverse-image" ${S.lwSrc === "openverse-image" ? "selected" : ""}>Images — Openverse (CC, key नहीं चाहिए)</option><option value="pixabay-video" ${S.lwSrc === "pixabay-video" ? "selected" : ""}>B-roll videos — Pixabay (key चाहिए)</option><option value="pixabay-image" ${S.lwSrc === "pixabay-image" ? "selected" : ""}>Images / PNG — Pixabay (key चाहिए)</option><option value="jamendo" ${S.lwSrc === "jamendo" ? "selected" : ""}>Music — Jamendo (monetised-safe, credit ज़रूरी · key चाहिए)</option><option value="jamendo-nc" ${S.lwSrc === "jamendo-nc" ? "selected" : ""}>Music — Jamendo + non-commercial ⚠ (सिर्फ़ non-monetised channel)</option><option value="youtube-audio" ${S.lwSrc === "youtube-audio" ? "selected" : ""}>Music — YouTube (royalty-free)</option><option value="freesound" ${S.lwSrc === "freesound" ? "selected" : ""}>SFX — Freesound.org (CC0, key चाहिए)</option><option value="tenor" ${S.lwSrc === "tenor" ? "selected" : ""}>Stickers / GIFs — Tenor (free, key चाहिए)</option><option value="tenor-gif" ${S.lwSrc === "tenor-gif" ? "selected" : ""}>GIFs — Tenor animated (free)</option></select>
+  return `<div class="libbar"><select id="lw-src"><option value="openverse-audio" ${S.lwSrc === "openverse-audio" ? "selected" : ""}>Music — Openverse (CC, key नहीं चाहिए)</option><option value="ccmixter" ${S.lwSrc === "ccmixter" ? "selected" : ""}>Music — ccMixter instrumentals (CC BY, monetised-safe, credit ज़रूरी · key नहीं चाहिए)</option><option value="openverse-sfx" ${S.lwSrc === "openverse-sfx" ? "selected" : ""}>Sound effects — Openverse (CC, key नहीं चाहिए)</option><option value="openverse-image" ${S.lwSrc === "openverse-image" ? "selected" : ""}>Images — Openverse (CC, key नहीं चाहिए)</option><option value="pixabay-video" ${S.lwSrc === "pixabay-video" ? "selected" : ""}>B-roll videos — Pixabay (key चाहिए)</option><option value="pixabay-image" ${S.lwSrc === "pixabay-image" ? "selected" : ""}>Images / PNG — Pixabay (key चाहिए)</option><option value="jamendo" ${S.lwSrc === "jamendo" ? "selected" : ""}>Music — Jamendo (monetised-safe, credit ज़रूरी · key चाहिए)</option><option value="jamendo-nc" ${S.lwSrc === "jamendo-nc" ? "selected" : ""}>Music — Jamendo + non-commercial ⚠ (सिर्फ़ non-monetised channel)</option><option value="youtube-audio" ${S.lwSrc === "youtube-audio" ? "selected" : ""}>Music — YouTube (royalty-free)</option><option value="freesound" ${S.lwSrc === "freesound" ? "selected" : ""}>SFX — Freesound.org (CC0, key चाहिए)</option><option value="tenor" ${S.lwSrc === "tenor" ? "selected" : ""}>Stickers / GIFs — Tenor (free, key चाहिए)</option><option value="tenor-gif" ${S.lwSrc === "tenor-gif" ? "selected" : ""}>GIFs — Tenor animated (free)</option></select>
     <input id="lw-q" placeholder="जैसे: motivational piano, sunrise, city timelapse" value="${esc(S.lwQ || "")}"><button class="btn primary small" id="lw-go">खोजें</button></div>
     <p class=”small muted”>सिर्फ़ commercial-safe licences दिखते हैं (CC0, CC-BY, CC-BY-SA, Pixabay licence)। CC-BY वाले items का credit description में देना ज़रूरी है — import के समय credit उसी item पर save हो जाता है। YouTube source से audio extract होकर library में आता है।</p>
     <div class="lgrid">${r.map((x, i) => `<div class="lcard">${x.kind === "image" || x.kind === "sticker" ? `<div class="lprev chk"><img src="${esc(x.preview)}" loading="lazy" alt="" style="${x.kind === "sticker" ? "object-fit:contain;background:repeating-conic-gradient(#1a2130 0 25%,#222b3b 0 50%) 50%/10px 10px" : ""}"></div>` : x.kind === "broll" ? `<div class="lprev"><img src="${esc(x.preview)}" alt=""></div>` : `<div class="lprev aud"><button class="btn small" data-wplay="${i}">▶</button><span class="small muted">${x.duration ? fmt(x.duration) : ""}</span></div>`}
@@ -1296,6 +1312,7 @@ function libTrendingView() {
   const r = S.libTrending || [];
   return `<div class="libbar"><button class="btn primary small" id="lt-load">Trending लोड करें</button><span class="small muted" style="margin-left:8px">YouTube Music Charts (India) — सिर्फ़ metadata, download नहीं होता</span></div>
     <div class="libbar" style="margin-top:8px"><input id="lt-pl" placeholder="YouTube playlist URL डालें (bulk import)" value="${esc(S.ltPl || "")}" style="flex:1"><button class="btn small" id="lt-plimp">Playlist Import</button></div>
+    <div class="libbar" style="margin-top:8px"><input id="lt-reel" placeholder="🔗 किसी viral reel / Short / video का link — उसका audio Library में आएगा" style="flex:1"><button class="btn small" id="lt-reelgo">Audio लें</button></div>
     <div class="lgrid">${r.map((x, i) => `<div class="lcard"><div class="lprev chk"><img src="${esc(x.thumbnail)}" loading="lazy" alt=""></div>
       <div class="lbody"><b title="${esc(x.title)}">${esc(x.title)}</b><span class="small muted">${esc(x.artist || "")} · ${x.duration ? fmt(x.duration) : ""}</span></div>
       <button class="btn small" data-text="${i}">Extract Audio</button></div>`).join("") || `<p class="muted small">"Trending लोड करें" दबाएँ।</p>`}</div>`;
@@ -1372,6 +1389,61 @@ function bindShapes() {
     sv.disabled = false; sv.textContent = "+ Library में sticker"; };
   shapePreview();
 }
+const LAI_MOODS = [["calm", "शांत"], ["motivational", "Motivational"], ["corporate", "Corporate"], ["lofi", "Lo-fi"], ["emotional", "भावुक"], ["energetic", "तेज़"], ["suspense", "Suspense"], ["indian", "भारतीय"], ["devotional", "भक्ति"], ["podcast", "Podcast के नीचे"]];
+const LAI_GENRES = [["", "Genre —"], ["bollywood", "Bollywood"], ["punjabi", "Punjabi"], ["sufi", "Sufi"], ["rap", "Desi rap"], ["edm", "EDM"], ["acoustic", "Acoustic"], ["phonk", "Phonk"], ["devotional", "भजन"]];
+const LAI_LANGS = [["hi", "हिंदी"], ["en", "English"], ["pa", "Punjabi"], ["ur", "Urdu"], ["bn", "Bengali"], ["mr", "Marathi"], ["ta", "Tamil"], ["te", "Telugu"]];
+function laiState() { if (!S.lai) { S.lai = { sfx: "", sfxSecs: "", loop: false, sfxBusy: false, sfxItems: [], m: { engine: "", song: false, mood: "motivational", genre: "", secs: 60, text: "", lang: "hi", lyrics: "", busy: false, msg: "", items: [] }, info: null, sfxInfo: null };
+    api("GET", "/music/moods").then((r) => { S.lai.info = r; S.lai.m.engine = S.lai.m.engine || r.engine; if (S.libMode === "ai") render(); }).catch(() => {});
+    api("GET", "/library/sfx-ai").then((r) => { S.lai.sfxInfo = r; if (S.libMode === "ai") render(); }).catch(() => {}); }
+  return S.lai; }
+function laiCard(it) { return `<div class="row" style="gap:.5rem;align-items:center;margin-top:.35rem"><button class="btn small" data-laiplay="${esc(it.url)}">▶</button><span class="small"><b>${esc(it.name)}</b> ${it.meta?.duration ? "· " + fmtDur(it.meta.duration) : ""} — Library में जुड़ गया ✓</span></div>`; }
+function libAiView() {
+  const L = laiState(), M = L.m; const engs = L.info?.engines || []; const eng = engs.find((e) => e.id === M.engine) || engs[0]; const songs = eng ? eng.songs : true;
+  const usd = eng ? eng.usd_min * M.secs / 60 : 0; const sel = (id, list, v) => `<select id="${id}">${list.map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  return `<p class="small muted">यहाँ बना हर music, गाना और sound effect <b>नया</b> होता है — किसी और का नहीं, इसलिए copyright claim का डर नहीं। सब Library में जाता है और montage, editor, Autopilot सब में चलता है।</p>
+  <div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem;align-items:start">
+    <div class="card" style="padding:1rem"><h3 style="margin:0 0 .3rem">🎼 AI music / 🎤 गाना</h3>
+      <p class="small muted" style="margin:.2rem 0 .6rem">ACE-Step 1.5 (open-source, MIT) — instrumental या lyrics और आवाज़ वाला पूरा गाना, 4 मिनट तक। ${usd ? `लगभग $${usd.toFixed(3)}` : eng ? "free (अपना server)" : ""}</p>
+      ${engs.length ? `<select id="lai-eng" style="width:100%">${engs.map((e) => `<option value="${e.id}" ${e.id === M.engine ? "selected" : ""} ${e.ready ? "" : "disabled"}>${esc(e.label)}${e.ready ? "" : " — सेट नहीं"}</option>`).join("")}</select>` : ""}
+      <div class="row" style="gap:.8rem;margin:.5rem 0"><label class="small"><input type="radio" name="lai-kind" value="0" ${M.song ? "" : "checked"}> Instrumental</label><label class="small" ${songs ? "" : 'style="opacity:.45"'}><input type="radio" name="lai-kind" value="1" ${M.song && songs ? "checked" : ""} ${songs ? "" : "disabled"}> 🎤 गाना</label></div>
+      <div class="row" style="gap:.4rem;flex-wrap:wrap">${sel("lai-mood", LAI_MOODS, M.mood)}${sel("lai-genre", LAI_GENRES, M.genre)}<label class="small"><input type="number" id="lai-secs" min="10" max="${eng?.id === "cassette" ? 180 : 240}" step="5" value="${M.secs}" style="width:70px"> s</label></div>
+      <input id="lai-text" value="${esc(M.text)}" placeholder="${M.song ? "गाना किस बारे में — जैसे “माँ का प्यार”" : "कैसा music — जैसे “बाँसुरी, धीमी ताल” (ज़रूरी नहीं)"}" style="width:100%;margin-top:.45rem">
+      ${M.song && songs ? `<div class="row" style="gap:.4rem;margin-top:.45rem">${sel("lai-lang", LAI_LANGS, M.lang)}<span class="small muted">आवाज़ की भाषा</span></div>
+        <textarea id="lai-lyrics" rows="5" style="width:100%;margin-top:.45rem" placeholder="Lyrics — [Verse] / [Chorus] टैग अलग line में। ख़ाली छोड़ें तो AI नए lyrics लिखेगा.">${esc(M.lyrics)}</textarea>` : ""}
+      <button class="btn primary small" id="lai-go" style="margin-top:.55rem" ${M.busy ? "disabled" : ""}>${M.busy ? "⏳ " + esc(M.msg || "बन रहा है…") : M.song && songs ? "🎤 गाना बनाओ" : "🎼 music बनाओ"}</button>
+      ${M.items.map(laiCard).join("")}</div>
+    <div class="card" style="padding:1rem"><h3 style="margin:0 0 .3rem">💥 AI sound effect</h3>
+      <p class="small muted" style="margin:.2rem 0 .6rem">लिखें कैसी आवाज़ चाहिए — नई SFX बनकर Library में आ जाएगी (ElevenLabs SFX via fal.ai · लगभग $${(L.sfxInfo?.usd_5s || 0.01).toFixed(3)} / 5 सेकंड)।${L.sfxInfo && !L.sfxInfo.ready ? ` <b>FAL_KEY चाहिए</b> — <a href="#/api">API & Keys</a>` : ""}</p>
+      <input id="lai-sfx" value="${esc(L.sfx)}" placeholder="जैसे: cinematic boom hit, crowd cheering, dhol drum hit" style="width:100%">
+      <div class="shpm-pre" style="display:flex;flex-wrap:wrap;gap:.3rem;margin:.45rem 0">${(L.sfxInfo?.ideas || []).slice(0, 10).map((x) => `<button class="btn small quiet" data-laiidea="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+      <div class="row" style="gap:.8rem;align-items:center"><label class="small">लंबाई <select id="lai-sfxs">${[["", "अपने-आप"], ["1", "1s"], ["2", "2s"], ["4", "4s"], ["8", "8s"], ["15", "15s"], ["22", "22s"]].map(([k, l]) => `<option value="${k}" ${L.sfxSecs === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="small"><input type="checkbox" id="lai-loop" ${L.loop ? "checked" : ""}> Loop (बार-बार बजने लायक)</label></div>
+      <button class="btn primary small" id="lai-sfxgo" style="margin-top:.55rem" ${L.sfxBusy ? "disabled" : ""}>${L.sfxBusy ? "⏳ बन रही है…" : "💥 SFX बनाओ"}</button>
+      ${L.sfxItems.map(laiCard).join("")}</div></div>`;
+}
+let laiAudio = null;
+function bindLibAi() {
+  if (!$("#lai-go")) return; const L = laiState(), M = L.m;
+  const keep = () => { M.text = $("#lai-text")?.value ?? M.text; if ($("#lai-lyrics")) M.lyrics = $("#lai-lyrics").value; L.sfx = $("#lai-sfx")?.value ?? L.sfx; };
+  const on = (id, fn) => { const el = $(id); if (el) el.onchange = () => { keep(); fn(el); render(); }; };
+  on("#lai-eng", (el) => (M.engine = el.value)); on("#lai-mood", (el) => (M.mood = el.value)); on("#lai-genre", (el) => (M.genre = el.value)); on("#lai-lang", (el) => (M.lang = el.value));
+  on("#lai-secs", (el) => (M.secs = Math.max(10, Math.min(+el.max || 240, Math.round(+el.value || 60)))));
+  on("#lai-sfxs", (el) => (L.sfxSecs = el.value)); on("#lai-loop", (el) => (L.loop = el.checked));
+  document.querySelectorAll("input[name=lai-kind]").forEach((r) => (r.onchange = () => { keep(); M.song = r.value === "1"; render(); }));
+  document.querySelectorAll("[data-laiidea]").forEach((b) => (b.onclick = () => { keep(); L.sfx = b.dataset.laiidea; render(); }));
+  document.querySelectorAll("[data-laiplay]").forEach((b) => (b.onclick = () => { if (laiAudio) { laiAudio.pause(); if (laiAudio.dataset.u === b.dataset.laiplay) { laiAudio = null; return; } } laiAudio = new Audio(b.dataset.laiplay); laiAudio.dataset.u = b.dataset.laiplay; laiAudio.play().catch(() => {}); }));
+  $("#lai-sfxgo").onclick = async () => { keep(); if (!L.sfx.trim()) return toast("लिखें कैसी आवाज़ चाहिए"); L.sfxBusy = true; render();
+    try { const it = await api("POST", "/library/sfx-ai", { text: L.sfx, seconds: L.sfxSecs ? +L.sfxSecs : null, loop: L.loop, scope: libUpScope() }); L.sfxItems.unshift(it); toast("💥 SFX बन गई — Library के SFX में"); load(); } catch (e) { toast(e.message, 8000); }
+    L.sfxBusy = false; if (S.libMode === "ai") render(); };
+  $("#lai-go").onclick = async () => { keep(); M.busy = true; M.msg = "शुरू…"; render();
+    try { const { job } = await api("POST", "/music/generate", { engine: M.engine || undefined, song: M.song, mood: M.mood, genre: M.genre, seconds: M.secs, text: M.text, language: M.lang, lyrics: M.song ? M.lyrics : "" });
+      for (;;) { await new Promise((r) => setTimeout(r, 2500)); const j = await api("GET", `/visuals/jobs/${job}`); if (j.lyrics && !M.lyrics) M.lyrics = j.lyrics;
+        if (j.status === "running") { M.msg = j.message; const b = $("#lai-go"); if (b) b.textContent = "⏳ " + M.msg; continue; }
+        if (j.status === "error") throw new Error(j.error || "नहीं हो पाया");
+        if (j.item?.meta?.lyrics) M.lyrics = j.item.meta.lyrics; M.items.unshift(j.item); toast(`🎼 “${j.item.name}” बन गया — Library के Music में`, 6000); load(); break; }
+    } catch (e) { toast(e.message, 8000); }
+    M.busy = false; if (S.libMode === "ai") render(); };
+}
 let libAudio = null;
 function bindLibrary() {
   document.querySelectorAll("[data-lm]").forEach((b) => (b.onclick = () => { S.libMode = b.dataset.lm; render(); }));
@@ -1388,8 +1460,12 @@ function bindLibrary() {
   // Trending tab bindings
   const tl = $("#lt-load"); if (tl) tl.onclick = async () => { tl.disabled = true; tl.textContent = "लोड हो रहा है…"; try { S.libTrending = await api("GET", "/library/trending"); } catch (e) { toast(e.message); } render(); };
   document.querySelectorAll("[data-text]").forEach((b) => (b.onclick = async () => { const x = S.libTrending[+b.dataset.text]; if (!x) return; b.disabled = true; b.textContent = "extracting…"; try { await api("POST", "/library/import", { url: x.url, title: x.title, creator: x.artist, kind: "music", source: "youtube-audio", license: "YouTube", page: x.url }); b.textContent = "✓ जुड़ा"; } catch (e) { toast(e.message); b.disabled = false; b.textContent = "Extract Audio"; } }));
+  const rg = $("#lt-reelgo"); if (rg) rg.onclick = async () => { const u = $("#lt-reel").value.trim(); if (!u) return toast("link डालें"); rg.disabled = true; rg.textContent = "निकाल रहा हूँ…";
+    try { const it = await api("POST", "/library/from-link", { url: u, scope: libUpScope() }); toast(`✓ ${it.name} — Library के Music में जुड़ गया`); $("#lt-reel").value = ""; load(); } catch (e) { toast(e.message, 9000); }
+    rg.disabled = false; rg.textContent = "Audio लें"; };
   const plBtn = $("#lt-plimp"); if (plBtn) plBtn.onclick = async () => { const u = ($("#lt-pl") || {}).value; if (!u) { toast("playlist URL डालें"); return; } S.ltPl = u; plBtn.disabled = true; plBtn.textContent = "import हो रहा है…"; try { const r = await api("POST", "/library/import-playlist", { url: u }); toast(`${r.imported.length} tracks जुड़े${r.errors.length ? `, ${r.errors.length} failed` : ""}`); load().then(render); } catch (e) { toast(e.message); plBtn.disabled = false; plBtn.textContent = "Playlist Import"; } };
   bindShapes();
+  bindLibAi();
   bindLibCards();
 }
 function bindLibCards() {

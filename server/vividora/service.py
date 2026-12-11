@@ -1023,7 +1023,7 @@ def request_montage(c, project: dict, opts: dict) -> dict:
                "text_pos": _pos2(opts.get("text_pos")), "title_pos": _pos2(opts.get("title_pos")),
                "text_user": [k for k in ("size", "color") if k in (opts.get("text_user") or [])],
                # silent export: where the same song lives in the Instagram / YouTube app (a note for the uploader, never fetched)
-               "song_link": _song_link(opts.get("song_link"))}
+               "song_link": _song_link(opts.get("song_link")) or _music_link(project["workspace_id"], opts.get("music"))}
     # AI voice-over (Script mode) chosen in the Audio tab → mixed over the montage, music ducked under it
     r_eff = ((project.get("settings", {}).get("render") or {}).get("effects") or {})
     vt = r_eff.get("voice_track")
@@ -1081,6 +1081,15 @@ def _pos2(v) -> list[float]:
         return [round(min(0.98, max(0.02, x)), 4), round(min(0.98, max(0.02, y)), 4)]
     except (TypeError, ValueError, IndexError, KeyError):
         return [0.5, 0.5]
+
+
+def _music_link(ws: str, music_id) -> str:
+    """A song taken from a reel link remembers that link — a silent montage shows it without typing it again."""
+    try:
+        m = db.get("library", str(music_id or ""))
+    except Exception:  # noqa: BLE001
+        return ""
+    return _song_link(((m or {}).get("meta") or {}).get("song_link")) if m and m.get("workspace_id") == ws else ""
 
 
 def _song_link(v) -> str:
