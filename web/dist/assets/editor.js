@@ -1123,6 +1123,7 @@ function selItem() {
   if (!E.sel) return null;
   const { type, id } = E.sel; const fx = E.rs.effects;
   if (type === "cut") return E.cuts.find((c) => c.id === id);
+  if (type === "trans") { const c = E.cuts.find((x) => x.id === id); return c && c.enabled !== false && trKind(c) !== "none" ? c : null; }
   if (type === "title") return fx.titles.find((t) => t._id === id);
   if (type === "broll") return fx.broll.find((t) => t._id === id);
   if (type === "sfx") return fx.sfx.find((t) => t._id === id);
@@ -1143,6 +1144,7 @@ function deleteSel() {
   if (!E.canEdit || !E.sel) return;
   const { type, id } = E.sel; const fx = E.rs.effects;
   if (type === "cut") E.cuts = E.cuts.filter((c) => c.id !== id);
+  else if (type === "trans") { const c = E.cuts.find((x) => x.id === id); if (c) { c.transition = "none"; delete c.transition_dur; } }
   else if (type === "title") fx.titles = fx.titles.filter((t) => t._id !== id);
   else if (type === "broll") fx.broll = fx.broll.filter((t) => t._id !== id);
   else if (type === "sfx") fx.sfx = fx.sfx.filter((t) => t._id !== id);
@@ -1528,6 +1530,8 @@ function _renderInspector() {
       <label class="chk" title="jump cut को optical-flow से smooth करें (Pro → Morph cut की settings)"><input type="checkbox" data-morph ${it.morph === true || (it.morph !== false && E.rs.effects.pro?.morph_cut?.enabled && E.rs.effects.pro?.morph_cut?.all) ? "checked" : ""} ${dis}> 🌗 Morph cut (smooth jump cut)</label>
       ${field("इस कट पर transition", `<select data-k="transition" ${dis}><option value="">default (${esc((E.ctx.S.presets?.transitions || []).find((t) => t.id === (E.rs.effects.transition || "none"))?.label || "none")})</option>${(E.ctx.S.presets?.transitions || []).map((t) => `<option value="${t.id}" ${it.transition === t.id ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</select>`)}
       <div class="irow"><button class="btn small" data-act="seek">यहाँ जाएँ</button><button class="btn small danger quiet" data-act="del">${ICON.trash} कट मिटाएँ</button></div>`;
+  } else if (type === "trans") {
+    h = transInspector(it, dis);
   } else if (type === "title") {
     h = titleInspector(it, dis);
   } else if (type === "hook") {
@@ -1652,6 +1656,7 @@ function _renderInspector() {
   bindAlts(ins);
   bindFxClipInspector(ins, it);
   if (type === "broll") PRO.bindBrollInspector(ins, it);
+  if (type === "trans") bindTransInspector(ins, it);
   if (type === "video" || type === "seg") { PRO.bindKf(ins, () => applyVideoCss()); PRO.bindKfList(ins); }
   const mc = $("[data-morph]", ins); if (mc) mc.onchange = () => { if (!E.canEdit) return; const g = E.rs.effects.pro?.morph_cut || {};
     if (mc.checked) it.morph = true; else if (g.enabled && g.all) it.morph = false; else delete it.morph; touch(); renderTimeline(); if (E.tab === "cuts") renderPanel(); };
@@ -3265,7 +3270,9 @@ function renderTimeline() {
   const segSel = E.sel?.type === "seg" ? segAt(E.sel.id) : null;
   const video = clipMarks + speedRow + segments().map((s) => `<div class="clip ${E.sel?.type === "video" || (segSel && Math.abs(segSel.a - s.a) < 1e-3) ? "sel" : ""}" data-mainclip="${s.a}" style="left:${X(s.a)}px;width:${((s.b - s.a) * pps).toFixed(1)}px"><span>${fmt(s.b - s.a)}</span></div>`).join("")
     + E.splits.filter((x) => !cutAt(x)).map((x) => `<div class="splitmark" style="left:${X(x)}px" title="split ${fmt(x)}"></div>`).join("")
-    + E.cuts.map((c) => `<div class="cutblk ${c.enabled === false ? "off" : ""} ${sel("cut", c.id)}" data-cut="${c.id}" style="left:${X(c.start)}px;width:${Math.max(4, (c.end - c.start) * pps).toFixed(1)}px" title="${c.reason} ${fmt(c.start)}–${fmt(c.end)}${c.transition ? " · " + c.transition : ""}"><i class="h l"></i>${c.transition ? `<b class="trb">${c.transition.startsWith("x_") ? "⇄" : "✦"}</b>` : ""}${c.enabled !== false && morphOn(c) ? `<b class="mcb" title="🌗 morph cut">🌗</b>` : ""}<i class="h r"></i></div>`).join("")
+    + E.cuts.map((c) => `<div class="cutblk ${c.enabled === false ? "off" : ""} ${sel("cut", c.id)}" data-cut="${c.id}" style="left:${X(c.start)}px;width:${Math.max(4, (c.end - c.start) * pps).toFixed(1)}px" title="${c.reason} ${fmt(c.start)}–${fmt(c.end)}${c.transition ? " · " + c.transition : ""}"><i class="h l"></i>${c.enabled !== false && morphOn(c) ? `<b class="mcb" title="🌗 morph cut">🌗</b>` : ""}<i class="h r"></i></div>`).join("")
+    + E.cuts.filter((c) => c.enabled !== false && trKind(c) !== "none").map((c) => { const w = Math.max(10, trLen(c) * pps); const k = trKind(c);
+      return `<div class="trblk ${k.startsWith("x_") ? "x" : "fx"} ${sel("trans", c.id)}" data-trans="${c.id}" style="left:${(c.end * pps - w / 2).toFixed(1)}px;width:${w.toFixed(1)}px" title="${esc(trLabel(k))}${k.startsWith("x_") ? " · " + trLen(c).toFixed(2) + "s" : ""} — खींचें: दूसरे कट पर · किनारे: लंबाई"><i class="h l"></i><span>${k.startsWith("x_") ? "⇄" : "✦"}</span><i class="h r"></i></div>`; }).join("")
     + (E.markIn != null && E.markOut != null ? `<div class="markrange" style="left:${X(E.markIn)}px;width:${((E.markOut - E.markIn) * pps).toFixed(1)}px"></div>` : "");
   const capSelSt = E.sel?.type === "caption" ? captionAt(E.sel.id)?.start : null;
   const caps = captionChunks().map((c) => `<div class="capblk ${capSelSt === c.start ? "sel" : ""} ${rangeBusy(c.start, c.end) ? "busy" : ""}" data-capst="${c.start}" style="left:${X(c.start)}px;width:${Math.max(6, (c.end - c.start) * pps).toFixed(1)}px" title="${esc(c.words.map((w) => w.w).join(" "))}"><span>${esc(c.words.map((w) => w.w).join(" "))}</span></div>`).join("");
@@ -3373,7 +3380,8 @@ function bindTimeline() {
   $$(".speedblk", body).forEach((el) => (el.onpointerdown = (e) => { e.stopPropagation(); select({ type: "speed", id: el.dataset.speed }); }));
   $$(".capblk", body).forEach((el) => (el.onpointerdown = (e) => { e.stopPropagation(); const st = +el.dataset.capst; select({ type: "caption", id: st }); const c = captionAt(st); seek(c ? c.start + Math.min(0.2, (c.end - c.start) / 3) : st); }));
   // main video: click = select that piece and put the playhead there (so ✂ / S splits it right where you clicked)
-  $$("[data-mainclip]", body).forEach((el) => (el.onpointerdown = (e) => { if (e.target.closest(".cutblk")) return; e.stopPropagation(); seek(srcAt(e)); select({ type: "seg", id: +el.dataset.mainclip }); }));
+  $$("[data-trans]", body).forEach((el) => (el.onpointerdown = (e) => transDown(e, el)));
+  $$("[data-mainclip]", body).forEach((el) => (el.onpointerdown = (e) => { if (e.target.closest(".cutblk") || e.target.closest(".trblk")) return; e.stopPropagation(); seek(srcAt(e)); select({ type: "seg", id: +el.dataset.mainclip }); }));
   $$("[data-hook]", body).forEach((el) => (el.onpointerdown = (e) => { e.stopPropagation(); select({ type: "hook", id: "h" }); seek(0); }));
   $$("[data-glob]", body).forEach((el) => (el.onpointerdown = (e) => { e.stopPropagation(); select({ type: "global", id: el.dataset.glob }); }));
   $$("[data-fxglob]", body).forEach((el) => (el.onpointerdown = (e) => { e.stopPropagation(); select({ type: "fxglob", id: el.dataset.fxglob }); }));
@@ -3825,4 +3833,54 @@ function toggleMagnet() {
   if (!E.canEdit) return; const fx = E.rs.effects; fx.magnetic = !fx.magnetic; if (!fx.magnetic) delete fx.magnetic;
   const b = $("#tl-magnet", E.root); if (b) b.classList.toggle("on", !!fx.magnetic);
   touch(); E.ctx.toast(fx.magnetic ? "🧲 Magnetic चालू — हर track पर clips बिना gap जुड़ गए (Ctrl+Z से वापस)" : "🧲 Magnetic बंद — clips जहाँ रखो वहीं रहेंगे");
+}
+
+// ---- transitions as clips: every cut that has one shows a block on the main track (render: engine/render._plan_segments)
+function trKind(c) { const k = c.transition || E.rs.effects.transition || "none"; return k; }
+function trLen(c) { return trKind(c).startsWith("x_") ? clamp(+(c.transition_dur || 0.4), 0.1, 2) : 0.3; }
+function trLabel(k) { return (E.ctx.S.presets?.transitions || []).find((t) => t.id === k)?.label || k; }
+function transInspector(c, dis) {
+  const { esc } = E.ctx; const k = trKind(c); const x = k.startsWith("x_"); const all = E.ctx.S.presets?.transitions || [];
+  return `<h3>Transition <span class="tag">${x ? "⇄ दो clips" : "✦ effect"}</span></h3>
+    <p class="small muted">${fmt(outOf(c.end))} पर — timeline पर इस block को खींचकर दूसरे कट पर ले जाएँ, किनारे खींचकर लंबाई बदलें।</p>
+    ${field("कौन-सा", `<select data-trk ${dis}>${all.map((t) => `<option value="${t.id}" ${k === t.id ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</select>`)}
+    ${x ? field(`लंबाई <b id="tr-lenv">${trLen(c).toFixed(2)}s</b>`, `<input type="range" data-trlen min="0.1" max="2" step="0.05" value="${trLen(c)}" ${dis}>`) : `<p class="small muted">effect-style transitions की लंबाई तय है (~0.3s)।</p>`}
+    <p class="small muted">${c.transition ? "सिर्फ़ इस कट पर" : "सब कटों वाला default — बदलते ही यह कट अपना अलग रखेगा"}</p>
+    <div class="irow" style="flex-wrap:wrap;gap:.3rem"><button class="btn small" data-tra="all" ${dis}>हर कट पर यही लगाएँ</button><button class="btn small" data-tra="seek">यहाँ जाएँ</button><button class="btn small" data-tra="cut">कट खोलें</button><button class="btn small danger quiet" data-tra="del" ${dis}>${ICON.trash} हटाएँ</button></div>
+    <div class="irow" style="flex-wrap:wrap;gap:.3rem;margin-top:.3rem"><button class="btn small" data-tra="whoosh" ${dis} title="transition के बीच में whoosh की आवाज़ (Library → Sound)">🔊 whoosh जोड़ें</button><button class="btn small quiet" data-tra="whooshall" ${dis}>🔊 हर transition पर</button></div>`;
+}
+function whooshItem() { const all = (E.lib || []).filter((x) => x.kind === "sfx"); return all.find((x) => /whoosh_soft|whoosh\.|^whoosh/i.test((x.name || "") + " " + (x.path || x.url || ""))) || all.find((x) => /whoosh|swoosh/i.test(x.name || "")); }
+function addWhoosh(c) { const it = whooshItem(); if (!it) return false; const at = +Math.max(0, outOf(c.end) - 0.18).toFixed(2); const fx = E.rs.effects; fx.sfx = fx.sfx || [];
+  if (fx.sfx.some((x) => x.id === it.id && Math.abs(x.at - at) < 0.1)) return true; fx.sfx.push({ _id: "trw_" + uid(), id: it.id, at, volume: 0.6 }); return true; }
+function bindTransInspector(ins, c) {
+  const k = $("[data-trk]", ins); if (k) k.onchange = () => { if (!E.canEdit) return; c.transition = k.value; if (!k.value.startsWith("x_")) delete c.transition_dur; touch(); if (k.value === "none") select(null); else renderInspector(); };
+  const l = $("[data-trlen]", ins); if (l) l.oninput = () => { if (!E.canEdit) return; if (!c.transition) c.transition = trKind(c); c.transition_dur = +(+l.value).toFixed(2); $("#tr-lenv", ins).textContent = c.transition_dur.toFixed(2) + "s"; touch(); };
+  $$("[data-tra]", ins).forEach((b) => (b.onclick = () => { const a = b.dataset.tra;
+    if (a === "seek") return seek(Math.max(0, c.end - 0.6));
+    if (a === "cut") return select({ type: "cut", id: c.id });
+    if (!E.canEdit) return;
+    if (a === "del") { c.transition = "none"; delete c.transition_dur; touch(); return select(null); }
+    if (a === "whoosh" || a === "whooshall") { const list = a === "whoosh" ? [c] : E.cuts.filter((x) => x.enabled !== false && trKind(x) !== "none"); let n = 0; for (const x of list) if (addWhoosh(x)) n++;
+      if (!n) return E.ctx.toast("Library में whoosh की आवाज़ नहीं मिली — Audio → Sound में कोई whoosh upload करें"); touch(); return E.ctx.toast(`🔊 ${n} जगह whoosh लगा (timeline के sound track पर)`); }
+    if (a === "all") { const kk = trKind(c), d = c.transition_dur; for (const x of E.cuts) { if (x.enabled === false) continue; x.transition = kk; if (d && kk.startsWith("x_")) x.transition_dur = d; else delete x.transition_dur; } touch(); E.ctx.toast(`${E.cuts.filter((x) => x.enabled !== false).length} कटों पर “${trLabel(kk)}”`); renderInspector(); }
+  }));
+}
+// drag: the block moves to the nearest other cut on drop; its edges change the length
+function transDown(e, el) {
+  e.stopPropagation(); e.preventDefault(); const c = E.cuts.find((x) => x.id === el.dataset.trans); if (!c) return; select({ type: "trans", id: c.id }); if (!E.canEdit) return;
+  const edge = e.target.closest(".h"); const pps = E.pps; const len0 = trLen(c); const x0 = c.end;
+  if (edge) {
+    if (!trKind(c).startsWith("x_")) return;
+    const side = edge.classList.contains("l") ? -1 : 1;
+    return track(e, (ev, dx) => { if (!c.transition) c.transition = trKind(c); c.transition_dur = +clamp(len0 + side * 2 * dx / pps, 0.1, 2).toFixed(2); renderTimeline(); },
+      (moved) => { if (moved) { touch(); renderInspector(); } });
+  }
+  let target = null;
+  track(e, (ev, dx) => { const t = x0 + dx / pps; const cands = E.cuts.filter((x) => x.enabled !== false && x !== c);
+    target = cands.reduce((best, x) => (Math.abs(x.end - t) < Math.abs((best?.end ?? Infinity) - t) ? x : best), null);
+    if (target && Math.abs(target.end - t) * pps > 40) target = null; el.style.transform = `translateX(${dx}px)`; el.classList.toggle("drop-ok", !!target); },
+  (moved) => { el.style.transform = ""; if (!moved || !target) { renderTimeline(); return; }
+    const k = trKind(c), d = c.transition_dur; if (target.transition && target.transition !== "none") { /* swap */ const tk = target.transition, td = target.transition_dur; c.transition = tk; if (td) c.transition_dur = td; else delete c.transition_dur; }
+    else { c.transition = "none"; delete c.transition_dur; }
+    target.transition = k; if (d) target.transition_dur = d; else delete target.transition_dur; touch(); select({ type: "trans", id: target.id }); E.ctx.toast(`transition ${fmt(outOf(target.end))} वाले कट पर गया`); });
 }

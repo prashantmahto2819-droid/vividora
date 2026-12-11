@@ -148,9 +148,16 @@ def _plan_segments(keep: list[tuple[float, float]], edl: dict, default_tr: str, 
     """Segments (a, b, rate, transition_before) on the SOURCE timeline. Speed ranges split
     keep segments; a transition belongs to the boundary that starts a segment."""
     cut_tr: dict[float, str] = {}
+    cut_trd: dict[float, float] = {}
     for cdef in (edl.get("cuts") or []):
         if cdef.get("enabled", True):
-            cut_tr[round(float(cdef.get("end", -1)), 2)] = cdef.get("transition") or default_tr
+            k = round(float(cdef.get("end", -1)), 2)
+            cut_tr[k] = cdef.get("transition") or default_tr
+            try:
+                if cdef.get("transition_dur") not in (None, ""):
+                    cut_trd[k] = max(0.1, min(2.0, float(cdef["transition_dur"])))   # this cut's own transition length
+            except (TypeError, ValueError):
+                pass
     rates = sorted(((float(r["start"]), float(r["end"]), max(0.25, min(4.0, float(r.get("rate", 1))))) for r in (speed or [])
                     if float(r.get("end", 0)) > float(r.get("start", 0))))
     segs = []
@@ -160,7 +167,8 @@ def _plan_segments(keep: list[tuple[float, float]], edl: dict, default_tr: str, 
         for x, y in zip(bounds, bounds[1:]):
             rate = next((r[2] for r in rates if r[0] <= x and y <= r[1]), 1.0)
             tr = (cut_tr.get(round(a, 2), default_tr) if i > 0 else "none") if first else "none"
-            segs.append({"a": x, "b": y, "rate": rate, "tr": tr if fx.is_xfade(tr) or tr in fx.TRANSITIONS else "none"})
+            segs.append({"a": x, "b": y, "rate": rate, "tr": tr if fx.is_xfade(tr) or tr in fx.TRANSITIONS else "none",
+                         "trd": cut_trd.get(round(a, 2)) if first and i > 0 else None})
             first = False
     return segs
 
@@ -171,7 +179,7 @@ def _segment_timeline(segs: list[dict]) -> list[dict]:
     for i, sgm in enumerate(segs):
         d = (sgm["b"] - sgm["a"]) / sgm["rate"]
         if fx.is_xfade(sgm["tr"]):
-            t -= min(fx.XFADE_SECONDS, d / 2, (segs[i - 1]["out_dur"] / 2) if i > 0 else d)
+            t -= min(sgm.get("trd") or fx.XFADE_SECONDS, d / 2, (segs[i - 1]["out_dur"] / 2) if i > 0 else d)
         sgm["out_start"] = max(0.0, t)
         sgm["out_dur"] = d
         t += d

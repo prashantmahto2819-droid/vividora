@@ -719,3 +719,13 @@ svg.kfcurve.thumb { width: 40px !important; height: 30px !important; margin-left
 .kfc-line { stroke: var(--accent, #f5b301); stroke-width: 2.5; fill: none; }
 .kfc-h { fill: #fff; stroke: var(--accent, #f5b301); stroke-width: 2; cursor: grab; }
 .kfcp { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; max-width: 220px; }
+
+/* transitions as clips on the main track (editor.js transDown / transInspector) */
+.trblk { position: absolute; top: 18%; bottom: 18%; z-index: 3; display: flex; align-items: center; justify-content: center; border-radius: 6px; cursor: grab;
+  background: linear-gradient(90deg, rgba(122,162,255,.25), rgba(122,162,255,.85), rgba(122,162,255,.25)); border: 1px solid rgba(160,190,255,.9); color: #fff; font-size: .75rem; touch-action: none; }
+.trblk.fx { background: linear-gradient(90deg, rgba(245,179,1,.25), rgba(245,179,1,.85), rgba(245,179,1,.25)); border-color: rgba(245,200,80,.9); }
+.trblk.sel { outline: 2px solid #fff; }
+.trblk.drop-ok { box-shadow: 0 0 0 3px rgba(80,220,140,.8); }
+.trblk .h { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.trblk .h.l { left: -3px; } .trblk .h.r { right: -3px; }
+.trblk.fx .h { display: none; }
