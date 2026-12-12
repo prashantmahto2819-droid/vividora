@@ -32,7 +32,9 @@ _PROMPT = """You are a documentary writer. Topic: {topic}
 Write a {minutes}-minute explainer documentary in {lang}, as {n} scenes (about {per} seconds of narration each).
 Rules: facts only — {factrule}if unsure of a number or date, leave it out; calm, curious, cinematic voice; short sentences that are easy to speak;
 the first scene is a hook, the last scene a closing thought. No scene numbers inside the narration.
-Return ONLY JSON: {{"title": str, "scenes": [{{"narration": str (spoken text in {lang}), "visual": str (3-6 ENGLISH stock-footage search words: concrete things you can film, e.g. "aerial view himalaya mountains clouds"), "on_screen": str (<= 6 words or "")}}]}}"""
+Charts: when a scene's narration itself states real numbers (a comparison, growth over years, a share, one big count, or a sequence of dated events), you MAY add "chart" to that scene — at most one scene in four, only numbers spoken in that narration, never invented:
+"chart": {{"template": "BarChart"|"LineChart"|"Compare"|"Donut"|"Counter"|"Timeline", "title": str (<= 6 words, in {lang}), "items": [{{"label": str, "value": number}}] (Timeline: [{{"label": year, "text": event}}]; Counter: "value": number, "label": str), "suffix": str (unit like "%", " करोड़", "" )}}
+Return ONLY JSON: {{"title": str, "scenes": [{{"narration": str (spoken text in {lang}), "visual": str (3-6 ENGLISH stock-footage search words: concrete things you can film, e.g. "aerial view himalaya mountains clouds"), "on_screen": str (<= 6 words or ""), "chart": optional object}}]}}"""
 
 _LANG = {"hi": "Hindi (Devanagari)", "en": "English", "hinglish": "Hinglish (Hindi in Roman letters)"}
 
@@ -109,10 +111,45 @@ def normalize(out) -> dict | None:
         scenes.append({"narration": text, "visual": str(s.get("visual") or "")[:120].strip(),
                        "on_screen": str(s.get("on_screen") or "")[:60].strip(), **({"library_id": str(s["library_id"])} if s.get("library_id") else {}),
                        **({"motion": True} if s.get("motion") is True else {}),
-                       **({"hold": hold} if (hold := _num(s.get("hold"), 0, 30)) else {})})
+                       **({"hold": hold} if (hold := _num(s.get("hold"), 0, 30)) else {}),
+                       **({"chart": ch} if (ch := clean_chart(s.get("chart"))) else {})})
     if not scenes:
         return None
     return {"title": str(out.get("title") or "Documentary")[:120], "scenes": scenes}
+
+
+CHART_TEMPLATES = ("BarChart", "LineChart", "Compare", "Donut", "Counter", "Timeline")
+
+
+def clean_chart(ch) -> dict | None:
+    """An LLM-proposed chart → a safe Manim spec (engine/manimgen), or None when it isn't usable."""
+    if not isinstance(ch, dict) or ch.get("template") not in CHART_TEMPLATES:
+        return None
+    t = ch["template"]
+    out = {"template": t, "title": str(ch.get("title") or "")[:60], "suffix": str(ch.get("suffix") or "")[:10], "prefix": str(ch.get("prefix") or "")[:4]}
+    if t == "Counter":
+        try:
+            out["value"] = float(str(ch.get("value")).replace(",", ""))
+        except (TypeError, ValueError):
+            return None
+        out["label"] = str(ch.get("label") or "")[:50]
+        return out
+    items = []
+    for it in (ch.get("items") or [])[:10]:
+        if not isinstance(it, dict):
+            continue
+        if t == "Timeline":
+            if str(it.get("label") or "").strip():
+                items.append({"label": str(it["label"])[:20], "text": str(it.get("text") or "")[:60]})
+            continue
+        try:
+            items.append({"label": str(it.get("label") or "")[:40], "value": float(str(it.get("value")).replace(",", ""))})
+        except (TypeError, ValueError):
+            continue
+    if len(items) < (1 if t == "Timeline" else 2):
+        return None
+    out["items"] = items
+    return out
 
 
 def scenes_from_script(script: str, *, per_scene_chars: int = 260) -> dict | None:

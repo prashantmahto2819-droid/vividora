@@ -307,6 +307,10 @@ def e2e():
         st, r = call("POST", "/v1/documentary/plan", {"script": "पहला भाग बहुत लंबा नहीं है।\n\nदूसरा भाग भी छोटा है।\n\nतीसरा और आख़िरी भाग।"}, key)
         check("plan from own script", st == 200 and len(r["scenes"]) == 3 and r["source"] == "script", (st, r))
         scenes = r["scenes"]
+        from vividora.engine import manimgen
+        charted = manimgen.available()["ok"]
+        if charted:  # scene 2 states numbers → an animated chart instead of a picture
+            scenes[1]["chart"] = {"template": "BarChart", "title": "आबादी", "items": [{"label": "भारत", "value": 144}, {"label": "चीन", "value": 141}], "suffix": " करोड़"}
         st, r2 = call("POST", "/v1/documentary/build", {"scenes": []}, key)
         check("build without scenes → 422", st == 422, (st, r2))
         st, r2 = call("POST", "/v1/documentary/build", {"scenes": scenes, "orientation": "tall"}, key)
@@ -339,7 +343,9 @@ def e2e():
             check("job result carries the YouTube description (title + AI note)", "Test डॉक्यूमेंट्री" in (jj.get("description") or "") and "AI voice" in jj["description"], jj.get("description"))
             th = jj.get("thumbnail")
             check("AI images: provider was called once per scene and disclosed in the description",
-                  len(hits) == 3 and "AI-generated image (cloudflare)" in (jj.get("description") or ""), (hits, jj.get("description")))
+                  len(hits) == (2 if charted else 3) and "AI-generated image (cloudflare)" in (jj.get("description") or ""), (hits, jj.get("description")))
+            if charted:
+                check("📊 the scene with numbers became a Manim chart", "animated chart (Manim)" in (jj.get("description") or ""), jj.get("description"))
             check("job result carries a thumbnail library item", bool(th) and th.get("kind") == "image", th)
         st, lib = call("GET", "/library?kind=broll", None, tok)
         items = lib if isinstance(lib, list) else lib.get("items", [])
@@ -353,7 +359,18 @@ def e2e():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def chart_units():
+    from vividora.engine import documentary as doc
+    ok_ = doc.clean_chart({"template": "Compare", "items": [{"label": "A", "value": "1,438"}, {"label": "B", "value": 1412}], "suffix": " M"})
+    check("clean_chart keeps a valid chart (numbers with commas)", ok_ and ok_["items"][0]["value"] == 1438.0, ok_)
+    check("clean_chart drops bad ones", doc.clean_chart({"template": "Pie3D"}) is None and doc.clean_chart({"template": "BarChart", "items": [{"label": "x", "value": "?"}]}) is None
+          and doc.clean_chart({"template": "Counter", "value": "lots"}) is None)
+    n = doc.normalize({"title": "t", "scenes": [{"narration": "भारत की आबादी 144 करोड़ है", "chart": {"template": "Counter", "value": 144, "label": "करोड़"}}]})
+    check("normalize carries the chart", n["scenes"][0]["chart"]["template"] == "Counter", n)
+
+
 if __name__ == "__main__":
+    chart_units()
     units()
     ollama()
     e2e()

@@ -27,6 +27,7 @@ LottieFiles से free animation (.json / .lottie) download करके "अ�
 ## बदले / सुधरे हिस्से
 - **AI video (Auto Documentary के AI clips):** default अब **Wan 2.2** (Alibaba, Apache-2.0 open weights) — `fal-ai/wan/v2.2-a14b/image-to-video`,
   480p, ~5 s, $0.04/second। पुराना LTX-Video चाहिए: `.env` में `AI_VIDEO_MODEL=fal-ai/ltx-video/image-to-video`।
+- **Auto Documentary:** जिस scene की narration में असली आँकड़े हों (तुलना, साल-दर-साल, हिस्सा, बड़ी संख्या, तारीख़ें), वहाँ AI script अपने-आप 📊 animated chart (Manim) रखता है — तस्वीर की जगह। Documentary page पर checkbox से बंद कर सकते हैं।
 - **Montage (beat cut):** हर clip के अंदर के shot-change पहचाने जाते हैं; cut अब किसी shot के बीच में दो shots नहीं मिलाता।
 - **Transcript speed:** `.env` में `WHISPER_MODEL=large-v3-turbo` — CPU पर ~5× तेज़, हिंदी थोड़ी कम सटीक। Default `large-v3` ही है।
 - **कलाकार fonts worker में:** on-demand बने fonts अब captions/3D render में भी (worker API से copy करता है)।

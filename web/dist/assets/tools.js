@@ -320,6 +320,7 @@ export function docView() {
         <div class="field"><label><input type="checkbox" id="dc-cap" checked> Captions (नीचे लिखा हुआ text)</label></div></div>
       <div class="field"><label>Music की आवाज़ <input type="range" id="dc-mvol" min="0.04" max="0.4" step="0.02" value="0.14" style="vertical-align:middle"> <span class="small muted">(आवाज़ के नीचे अपने-आप दबती है)</span></label></div>
       <div class="field"><label><input type="checkbox" id="dc-ai" checked> AI से तस्वीरें बनाओ (Library में match न मिले तो) <span class="muted" id="dc-aiinfo"></span></label> <span class="small muted" id="dc-vinfo"></span></div>
+      <div class="field"><label><input type="checkbox" id="dc-charts" checked> 📊 संख्याओं वाले scenes में animated chart (Manim) — जहाँ narration में असली आँकड़े हों</label></div>
       <p class="small muted">तस्वीरें: पहले आपकी Library (नाम/tags से मिलान), फिर AI-generated (GPU API), फिर Pixabay (अगर PIXABAY_API_KEY है), नहीं तो title card।</p>
       <button class="btn primary" id="dc-build">🎬 Documentary बनाओ</button>
       <div class="tl-row" style="margin-top:.6rem"><div class="field"><label>Draft (बाद में जारी रखने के लिए)</label><select id="dc-drafts"><option value="">— सेव किए हुए —</option></select></div>
@@ -399,7 +400,7 @@ export function docBind(c) {
   $("#dc-plan").onclick = (e) => { const t = $("#dc-topic").value.trim(); if (t.length < 3) { ctx.toast("पहले topic लिखें"); return; } plan({ topic: t, minutes: +$("#dc-min").value, language: $("#dc-lang").value, ground: $("#dc-ground").checked }, e.target); };
   $("#dc-plan2").onclick = (e) => { const t = $("#dc-script").value.trim(); if (!t) { ctx.toast("पहले script लिखें"); return; } plan({ script: t }, e.target); };
   const opts = () => ({ voice: $("#dc-voice").value, orientation: $("#dc-or").value, lang: $("#dc-lang").value === "en" ? "en" : "hi", music_id: $("#dc-music").value || undefined,
-    music_volume: +$("#dc-mvol").value, captions: $("#dc-cap").checked, ai_images: $("#dc-ai").checked });
+    music_volume: +$("#dc-mvol").value, captions: $("#dc-cap").checked, ai_images: $("#dc-ai").checked, charts: $("#dc-charts") ? $("#dc-charts").checked : true });
   const loadDrafts = () => ctx.api("GET", "/documentary/drafts").then((r) => { const sel = $("#dc-drafts"); if (!sel) return;
     sel.innerHTML = `<option value="">— सेव किए हुए —</option>` + r.drafts.map((d) => `<option value="${esc(d.id)}">${esc(d.name)} (${d.scenes} scenes)</option>`).join(""); }).catch(() => {});
   loadDrafts();

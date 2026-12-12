@@ -67,6 +67,17 @@ def _download(url: str, dest: Path) -> Path:
     return dest
 
 
+def _chart_font(lang: str):
+    """(family, .ttf) for chart text — a Devanagari-capable face (Mukta) works for Hindi and English alike."""
+    from . import fonts_api
+    e = next((c for c in fonts_api.catalog() if c["family"] == "Mukta"), None)
+    if not e:
+        return None
+    f = e.get("files") or {}
+    path = fonts_api.font_path(f.get("bold") or f.get("regular") or "")
+    return (e["family"], path) if path else None
+
+
 def _run(job_id: str, ws: str, user_id: str, p: dict):
     import os
 
@@ -90,9 +101,29 @@ def _run(job_id: str, ws: str, user_id: str, p: dict):
                 w = tts.synth_text(backend, sc["narration"], voice, lang, p["speed"], work, f"s{i}")
                 wavs.append(w)
                 narr.append(tts.wav_seconds(w))
-                m = doc.pick_visual(sc, library, used)
+                m = None if (sc.get("chart") and p.get("charts", True)) else doc.pick_visual(sc, library, used)
                 src, kind = None, "image"
-                if m:
+                if sc.get("chart") and p.get("charts", True):
+                    # 📊 numbers spoken in this scene → an animated Manim chart as its picture
+                    try:
+                        from ..engine import manimgen
+                        if manimgen.available()["ok"]:
+                            st.update(message=f"scene {i + 1}/{n}: 📊 chart बन रहा है")
+                            ff = _chart_font(lang)
+                            spec = {**sc["chart"], "theme": "dark", "size": {"landscape": "16:9", "portrait": "9:16", "square": "1:1"}[p["orientation"]],
+                                    "res": "1080", "duration": max(3.0, min(20.0, narr[-1] + 1.5)), "font_family": ff[0] if ff else "Mukta"}
+                            r = manimgen.render(spec, work / f"chart{i}", font_file=ff[1] if ff else None)
+                            src, kind = r["file"], "video"
+                            credits.append(f"scene {i + 1}: animated chart (Manim)")
+                    except Exception as e:  # noqa: BLE001 — falls back to the normal picture
+                        log.info("chart for scene %d failed: %s", i, e)
+                        st["warnings"].append(f"scene {i + 1}: chart नहीं बना — तस्वीर इस्तेमाल हुई")
+                        src = None
+                    if not src:
+                        m = doc.pick_visual(sc, library, used)
+                if src:
+                    pass
+                elif m:
                     src, kind = storage.abs_path(m["path"]), ("image" if m["kind"] == "image" else "video")
                     used.add(m["id"])
                 elif p.get("ai_images") and aiimage.provider() and (sc.get("visual") or sc.get("narration")):
@@ -235,6 +266,7 @@ def _params(b: dict, user: dict) -> tuple[dict, list[str]]:
     p = {"scenes": res["scenes"], "title": res["title"], "voice": voice, "lang": lang, "orientation": orient, "speed": speed,
          "music_id": b.get("music_id"), "music_mood": (str(b.get("music_mood") or "")[:20] or None), "music_volume": mv, "stock": b.get("stock", True) is not False,
          "captions": b.get("captions", True) is not False, "ai_images": b.get("ai_images", True) is not False, "ai_video": b.get("ai_video", True) is not False,
+         "charts": b.get("charts", True) is not False,
          "series": ({"name": str(ser.get("name", ""))[:100], "i": int(ser.get("i") or 1), "titles": [str(t)[:100] for t in (ser.get("titles") or [])[:12]]} if ser else None),
          "sources": [{"title": str(x.get("title", ""))[:120], "url": str(x.get("url", ""))[:300]} for x in (b.get("sources") or [])[:6] if isinstance(x, dict)]}
     return p, warn
@@ -316,7 +348,7 @@ def _start_batch(user: dict, items: list[dict], common: dict, label: str) -> str
     return bid
 
 
-_COMMON_KEYS = ("voice", "lang", "language", "speed", "orientation", "music_id", "music_mood", "music_volume", "stock", "captions", "ai_images", "ai_video", "minutes", "ground")
+_COMMON_KEYS = ("voice", "lang", "language", "speed", "orientation", "music_id", "music_mood", "music_volume", "stock", "captions", "ai_images", "ai_video", "charts", "minutes", "ground")
 
 
 def _common(b: dict) -> dict:
@@ -396,7 +428,7 @@ async def draft_save(request: Request, user: dict):
     res = doc.normalize({"title": b.get("title"), "scenes": b.get("scenes")})
     if not res:
         raise ApiError(422, "सेव करने के लिए scenes चाहिए")
-    opts = {k: b[k] for k in ("voice", "lang", "speed", "orientation", "music_id", "music_volume", "stock", "captions", "ai_images", "sources") if k in b}
+    opts = {k: b[k] for k in ("voice", "lang", "speed", "orientation", "music_id", "music_volume", "stock", "captions", "ai_images", "charts", "sources") if k in b}
     meta = {"title": res["title"], "scenes": res["scenes"], "options": opts}
     if len(json.dumps(meta, ensure_ascii=False)) > 200_000:
         raise ApiError(413, "draft बहुत बड़ा")
