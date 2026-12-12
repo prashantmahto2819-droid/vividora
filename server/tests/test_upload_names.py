@@ -35,8 +35,12 @@ def main() -> None:
         assert r.status_code in (200, 201), r.text
         fn = db.get("uploads", r.json()["upload_id"])["filename"]
         assert fn.lower().endswith(".mp4") and len(fn) > 4, fn
-        r = start("IMG_4307.JPG")                     # a photo: refused, named, and told where photos go
-        assert r.status_code == 422 and "IMG_4307.JPG" in r.json()["error"] and "Montage" in r.json()["error"], r.text
+        r = start("IMG_4307.JPG")                     # a photo as a timeline clip: fine (a 4 s still)
+        assert r.status_code in (200, 201), r.text
+        r = client.post(f"/api/projects/{pid}/uploads", json={"filename": "IMG_4308.JPG", "size": 1000}, headers=h)
+        assert r.status_code == 422 and "IMG_4308.JPG" in r.json()["error"] and "Montage" in r.json()["error"], r.text   # as THE recording: refused, told where photos go
+        r = start("IMG_1.HEIC")                       # HEIC can't become a clip
+        assert r.status_code == 422, r.text
         r = start("notes.pdf")
         assert r.status_code == 422 and "notes.pdf" in r.json()["error"] and ".pdf" in r.json()["error"], r.text
         r = start("noextension")

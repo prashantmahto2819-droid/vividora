@@ -97,7 +97,10 @@ def new_project_row(user: dict, data: dict) -> dict:
                       # "Transcript छोड़ें": no speech-to-text; cuts come from silence + scenes, captions/AI text later on request
                       "skip_transcript": bool(data.get("skip_transcript", False)) and data.get("kind") != "montage",
                       # one-click theme (presets/themes or a saved one) — autopilot applies it at the plan stage
-                      "theme_id": str(data.get("theme_id") or "")[:40]},
+                      "theme_id": str(data.get("theme_id") or "")[:40],
+                      # "timeline" = opened from 🎞 Timeline Editor (blank, the creator imports and edits by hand)
+                      # — every frame kept (as_is: no auto-cut, no Whisper), the editor opens as soon as the clips are joined
+                      **({"origin": "timeline", "as_is": True} if data.get("origin") == "timeline" else {})},
          "approved_by": None, "approved_at": None, "created_at": db.now(), "updated_at": db.now()}
     return p
 

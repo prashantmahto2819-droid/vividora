@@ -13,6 +13,7 @@ MAX_UPLOAD = 20 * 1024 ** 3  # 20 GB
 # by extension first (cheap, before any byte is sent); the finished file is then checked for real media content
 ALLOWED_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".mts", ".m2ts", ".ts", ".3gp", ".3g2", ".wmv", ".flv", ".mpg", ".mpeg",
                ".mxf", ".ogv", ".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
+CLIP_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 
 
@@ -33,9 +34,11 @@ async def start(request: Request, user: dict):
     orig = str(data["filename"])
     ext = PurePath(orig.strip()).suffix.lower()
     shown = orig.strip()[:80]
-    if ext in IMAGE_EXT:
+    if ext in IMAGE_EXT and data.get("clip") and ext in CLIP_IMAGE_EXT:
+        pass  # a photo as a timeline clip (4 s still) — engine/prepare.merge turns it into video
+    elif ext in IMAGE_EXT:
         raise ApiError(422, f"“{shown}” एक photo है — यहाँ सिर्फ़ वीडियो/ऑडियो चलता है। Photos के लिए नया वीडियो → Montage चुनें।", code="not_media", filename=shown)
-    if ext not in ALLOWED_EXT:
+    if ext not in ALLOWED_EXT and not (data.get("clip") and ext in CLIP_IMAGE_EXT):
         raise ApiError(422, f"“{shown}” ({ext or 'बिना extension'}) नहीं चलेगी — सिर्फ़ वीडियो/ऑडियो फ़ाइलें (mp4, mov, mkv, webm, wav, mp3…)", code="not_media", filename=shown)
     name = storage.safe_name(orig, "recording" + ext)
     if not name.lower().endswith(ext):          # a name in Hindi etc. loses its letters in safe_name — keep the extension
@@ -186,6 +189,42 @@ async def adopt_raw(request: Request, user: dict):
 
 
 @require("editor")
+async def clips_from_library(request: Request, user: dict):
+    """Timeline Editor: put Library videos / photos on the main timeline as clips (copied, no re-upload).
+    {"library_ids": [...], "start": bool} — order as given, after any clips already there."""
+    import shutil
+    from .teams_api import visible_scopes
+    p = own_project(request, user)
+    data = await body(request)
+    ids = [str(x) for x in (data.get("library_ids") or [])][:60]
+    if not ids:
+        raise ApiError(422, "Library से कम से कम एक video या photo चुनें")
+    from .. import saas
+    items = []
+    for i in ids:
+        it = db.get("library", i)
+        if not it or it["workspace_id"] != p["workspace_id"] or (it.get("scope") or "ws") not in visible_scopes(user):
+            raise ApiError(404, "Library item नहीं मिला")
+        src = storage.abs_path(it["path"])
+        ext = src.suffix.lower()
+        if it["kind"] not in ("broll", "image", "logo", "frame", "music") or not (ext in ALLOWED_EXT or ext in CLIP_IMAGE_EXT):
+            raise ApiError(422, f"“{it['name']}” timeline clip नहीं बन सकता — video या photo चुनें")
+        items.append((it, src))
+    saas.check_storage(db.conn(), p["workspace_id"], sum(s.stat().st_size for _, s in items if s.exists()))
+    n = db.conn().execute("SELECT COUNT(*) FROM assets WHERE project_id = ? AND kind = 'clip'", (p["id"],)).fetchone()[0]
+    with db.tx() as c:
+        for k, (it, src) in enumerate(items):
+            name = f"clip{n + k + 1:02d}_{storage.safe_name(src.name)}"
+            rel = str(storage.project_dir(p["workspace_id"], p["id"]) / "raw" / name)
+            dst = storage.ensure_parent(rel)
+            if src.exists() and not dst.exists():
+                shutil.copy2(src, dst)
+            service.add_asset(c, p["id"], "clip", rel, label=it["name"], meta={"order": n + k, "library_id": it["id"]})
+        job = service.start_pipeline(c, db.get("projects", p["id"]), merge=True) if data.get("start") else None
+    return ok({"added": len(items), "job": job})
+
+
+@require("editor")
 async def delete_clip(request: Request, user: dict):
     p = own_project(request, user)
     a = db.get("assets", request.path_params["asset_id"])
@@ -207,5 +246,6 @@ routes = [
     Route("/projects/{project_id}/uploads/{upload_id}/finish", finish, methods=["POST"]),
     Route("/projects/{project_id}/start", start_pipeline, methods=["POST"]),
     Route("/projects/{project_id}/clips/adopt", adopt_raw, methods=["POST"]),
+    Route("/projects/{project_id}/clips/from-library", clips_from_library, methods=["POST"]),
     Route("/projects/{project_id}/clips/{asset_id}", delete_clip, methods=["DELETE"]),
 ]

@@ -48,22 +48,46 @@ def waveform_peaks(wav: Path, duration: float, per_second: int = 20, max_points:
     return [int(round(float(p) * 100)) for p in peaks]
 
 
+IMAGE_CLIP = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+STILL_SECONDS = 4.0
+
+
 def merge(clips: list[Path], out: Path, *, on_progress: ProgressFn | None = None) -> dict:
-    """Join several recordings into one file (same size/fps as the largest clip).
+    """Join several recordings (and photos, as 4-second stills) into one file (same size/fps as the largest clip).
+    A clip without sound gets silence when another clip has sound, so nobody's voice is dropped.
     Returns {"path", "boundaries": [{"name", "start", "end"}]}."""
-    infos = [ffmpeg.probe(c) for c in clips]
-    best = max(infos, key=lambda i: i.get("width", 0) * i.get("height", 0))
-    w, h = int(best.get("width", 1280)), int(best.get("height", 720))
+    infos = []
+    for c in clips:
+        if c.suffix.lower() in IMAGE_CLIP:
+            from PIL import Image
+            with Image.open(c) as im:
+                infos.append({"width": im.width, "height": im.height, "fps": 30, "has_audio": False, "duration": STILL_SECONDS, "still": True})
+        else:
+            infos.append(ffmpeg.probe(c))
+    videos = [i for i in infos if not i.get("still")] or infos
+    best = max(videos, key=lambda i: i.get("width", 0) * i.get("height", 0))
+    w, h = int(best.get("width", 1280)) // 2 * 2, int(best.get("height", 720)) // 2 * 2
     fps = min(60.0, max(24.0, float(best.get("fps") or 30)))
-    has_audio = all(i.get("has_audio") for i in infos)
+    has_audio = any(i.get("has_audio") for i in infos)
     inputs, parts, bounds, t = [], [], [], 0.0
+    n_in = 0
     for n, (c, i) in enumerate(zip(clips, infos)):
-        inputs += ["-i", str(c)]
-        parts.append(f"[{n}:v]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
-                     f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{n}]")
-        if has_audio:
-            parts.append(f"[{n}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{n}]")
         d = float(i.get("duration") or 0)
+        if i.get("still"):
+            inputs += ["-loop", "1", "-framerate", f"{fps:g}", "-t", f"{d:.3f}", "-i", str(c)]
+        else:
+            inputs += ["-i", str(c)]
+        vi = n_in
+        n_in += 1
+        parts.append(f"[{vi}:v]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                     f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p,setpts=PTS-STARTPTS[v{n}]")
+        if has_audio:
+            if i.get("has_audio"):
+                parts.append(f"[{vi}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{n}]")
+            else:  # silence of the same length
+                inputs += ["-f", "lavfi", "-t", f"{d:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+                parts.append(f"[{n_in}:a]asetpts=PTS-STARTPTS[a{n}]")
+                n_in += 1
         bounds.append({"name": c.name, "start": round(t, 3), "end": round(t + d, 3)})
         t += d
     labels = "".join(f"[v{n}]" + (f"[a{n}]" if has_audio else "") for n in range(len(clips)))

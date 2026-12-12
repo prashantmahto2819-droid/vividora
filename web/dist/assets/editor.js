@@ -81,6 +81,12 @@ export function mount(root, project, ctx) {
     splits: [...(project.edl?.splits || [])], ver: 0, savedVer: 0, jobSeen: new Map((project.jobs || []).map((j) => [j.id, j.status])), capSel: new Set(),
     tab: "cuts", sel: null, pps: 40, t: 0, markIn: null, markOut: null, skipCuts: true, ratio: "9:16", dirty: false, saveT: null,
     lib: null, libKind: "music", exportOpen: false, drag: null, raf: null, canEdit: ctx.S.user.role !== "viewer" };
+  if (project.settings?.origin === "timeline") {
+    // opened from 🎞 Timeline Editor: no auto-cut to review — start on Media, preview in the footage's own shape
+    E.tab = "media";
+    const w = +project.meta?.width || 16, h = +project.meta?.height || 9;
+    E.ratio = Math.abs(w / h - 1) < 0.08 ? "1:1" : w > h ? "16:9" : "9:16";
+  }
   E.shorts = JSON.parse(JSON.stringify(project.meta?.shorts || []));
   E.montage = project.kind === "montage";
   TABS = E.montage ? TABS_MONTAGE : TABS_ALL;
@@ -102,6 +108,7 @@ export function mount(root, project, ctx) {
   root.innerHTML = skeleton();
   E.root = root.firstElementChild;
   bindStatic();
+  bindFileDrop();
   // Progressive loading: skeleton पहले दिखाओ, फिर timeline भरो — बड़े projects में editor तुरंत खुलता दिखे
   renderTop(); layoutFrame();
   requestAnimationFrame(() => {
@@ -322,7 +329,7 @@ function skeleton() {
         <span id="ed-save" class="small muted"></span>
         <button class="ibtn" id="ed-keys" title="Keyboard shortcuts (?)">⌨</button>
         <button class="btn small quiet" id="ed-theme" title="एक click में पूरा look: रंग, captions, text, transitions, effects, music, आवाज़">🎨 Theme</button>
-        <div class="seg" id="ratio"><button data-r="9:16" class="on">9:16</button><button data-r="16:9">16:9</button><button data-r="1:1">1:1</button></div>
+        <div class="seg" id="ratio">${["9:16", "16:9", "1:1"].map((r) => `<button data-r="${r}" class="${E.ratio === r ? "on" : ""}">${r}</button>`).join("")}</div>
         <select id="pv-plat" class="small" title="किस platform का version देखें (CTA popup अलग होते हैं)"><option value="youtube">▶ YouTube</option><option value="instagram">◎ Instagram</option><option value="facebook">f Facebook</option></select>
         <button class="btn primary" id="ed-export">${ICON.export} Export</button>
       </div>
@@ -2331,6 +2338,47 @@ function bindPanel() {
   $$("[data-tr]", panel).forEach((b) => (b.onclick = () => { fx.transition = b.dataset.tr; fx.flash = false; $$(".trbtn", panel).forEach((x) => x.classList.toggle("on", x === b)); touch(); }));
   $$("[data-extra]", panel).forEach((cb) => (cb.onchange = () => { fx.extras = $$("[data-extra]:checked", panel).map((x) => x.dataset.extra); touch(); }));
   $$("[data-look]", panel).forEach((b) => (b.onclick = () => { fx.look = b.dataset.look; $$(".look", panel).forEach((x) => x.classList.toggle("on", x === b)); layoutFrame(); touch(); }));
+}
+// ---------- files dropped from the computer straight onto the editor (normal-editor style import) ----------
+const VID_RE = /\.(mp4|mov|mkv|webm|m4v|avi|mts|m2ts|3gp|wmv|mpg|mpeg)$/i, IMG_RE = /\.(jpe?g|png|webp|gif)$/i, AUD_RE = /\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i;
+function bindFileDrop() {
+  const root = E.root; if (!root || !E.canEdit) return;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  root.addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); root.classList.add("ed-filedrag"); });
+  root.addEventListener("dragleave", (e) => { if (e.target === root) root.classList.remove("ed-filedrag"); });
+  root.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); root.classList.remove("ed-filedrag"); importFiles([...e.dataTransfer.files]); });
+  if (!document.getElementById("ed-filedrop-css")) { const st = document.createElement("style"); st.id = "ed-filedrop-css";
+    st.textContent = `.ed-filedrag{outline:3px dashed var(--amber,#f5a524);outline-offset:-6px}.edimp{position:fixed;inset:0;z-index:320;background:rgba(5,8,15,.72);display:grid;place-items:center;padding:12px}.edimp>div{background:var(--panel,#151b27);color:inherit;border-radius:14px;padding:1rem;max-width:520px;width:100%;display:grid;gap:.5rem}.edimp button{text-align:left}`;
+    document.head.appendChild(st); }
+}
+async function importFiles(files) {
+  const { toast, esc } = E.ctx;
+  const vids = files.filter((f) => VID_RE.test(f.name) || /^video\//.test(f.type)), imgs = files.filter((f) => IMG_RE.test(f.name)), auds = files.filter((f) => AUD_RE.test(f.name) || /^audio\//.test(f.type));
+  if (!vids.length && !imgs.length && !auds.length) return toast("ये फ़ाइलें नहीं चलेंगी — video, photo या audio डालें");
+  const ask = (title, opts) => new Promise((res) => { const w = document.createElement("div"); w.className = "edimp";
+    w.innerHTML = `<div><b>${esc(title)}</b>${opts.map(([k, l, d]) => `<button class="btn" data-k="${k}">${l}<br><span class="small muted">${d}</span></button>`).join("")}<button class="btn quiet" data-k="">रद्द करें</button></div>`;
+    document.body.appendChild(w); w.onclick = (e) => { const b = e.target.closest("[data-k]"); if (b || e.target === w) { w.remove(); res(b ? b.dataset.k : ""); } }; });
+  if (vids.length || imgs.length) {
+    const n = vids.length + imgs.length;
+    const how = E.montage ? "overlay" : await ask(`${n} फ़ाइल${n > 1 ? "ें" : ""} — कहाँ लगाएँ?`, [
+      ["main", "🎞 मुख्य timeline के आख़िर में जोड़ो", "clips जुड़कर एक video बनेंगी (photo = 4 सेकंड)। Editor थोड़ी देर में फिर खुलेगा।"],
+      ["overlay", "🪟 Playhead पर ऊपर (B-roll / overlay)", "मुख्य video के ऊपर — खींचकर जगह और लंबाई बदलें"]]);
+    if (how === "main") {
+      const raw = E.p.assets.find((a) => a.kind === "raw"); const hasClips = E.p.assets.some((a) => a.kind === "clip");
+      try {
+        if (!hasClips && raw) await E.ctx.api("POST", `/projects/${E.pid}/clips/adopt`);
+        const all = [...vids, ...imgs];
+        for (let i = 0; i < all.length; i++) { const f = all[i]; await uploadClip(f, (d, tot) => toast(`${f.name} ${(d / tot * 100).toFixed(0)}%`, 1500), i === all.length - 1); }
+        toast("clips जुड़ रहे हैं — editor थोड़ी देर में अपडेट होगा"); const ctx = E.ctx; unmount(); await ctx.load(); ctx.render();
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    if (how === "overlay") for (const f of [...vids, ...imgs]) { const d = await libUpload(IMG_RE.test(f.name) ? "image" : "broll", f); if (d) libAdd(d); }
+  }
+  if (auds.length) {
+    const how = await ask(`${auds.length} audio — क्या है?`, [["music", "🎵 Background music", "पूरे video के नीचे, आवाज़ आने पर धीमी"], ["sfx", "🔊 Sound effect / आवाज़", "Playhead पर audio lane में"]]);
+    if (how) for (const f of auds) { const d = await libUpload(how, f); if (d) libAdd(d); }
+  }
 }
 async function uploadClip(file, onProgress, startAfter) {
   const { api } = E.ctx; const pid = E.pid;

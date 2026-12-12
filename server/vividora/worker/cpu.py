@@ -273,7 +273,7 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             if job["payload"].get("merge"):
                 clip_assets = sorted([a for a in assets if a["kind"] == "clip"], key=lambda a: (a.get("meta") or {}).get("order", 0))
                 paths = [client.download(a["id"], tmp / "clips" / Path(a["path"]).name) for a in clip_assets]
-                if len(paths) == 1:
+                if len(paths) == 1 and paths[0].suffix.lower() not in prepare.IMAGE_CLIP:
                     raw = paths[0]
                     clips_meta = [{"name": paths[0].name, "start": 0.0, "end": ffmpeg.probe(raw)["duration"]}]
                 else:
