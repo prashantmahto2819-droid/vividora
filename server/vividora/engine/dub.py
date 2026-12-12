@@ -149,6 +149,64 @@ def translate(lines: list[dict], src: str, dst: str) -> list[dict]:
     return out
 
 
+def source_lines(transcript: dict | None) -> list[dict]:
+    """Transcript segments → [{text, start, end}] on the SOURCE timeline (trimmed to the spoken words)."""
+    out = []
+    for seg in (transcript or {}).get("segments") or []:
+        text = (seg.get("text") or "").strip()
+        ws = [w for w in (seg.get("words") or []) if w.get("start") is not None and w.get("end") is not None]
+        if ws and not text:
+            text = " ".join((w.get("w") or w.get("word") or "").strip() for w in ws).strip()
+        if not text:
+            continue
+        a = float(ws[0]["start"]) if ws else float(seg.get("start", 0))
+        b = float(ws[-1]["end"]) if ws else float(seg.get("end", 0))
+        if b > a:
+            out.append({"text": text, "start": round(a, 3), "end": round(b, 3)})
+    return out
+
+
+def translate_captions(lines: list[dict], src: str, dst: str) -> list[dict]:
+    """Caption lines → the same lines in `dst` (bilingual captions). en↔hi can run on IndicTrans2 (free, on this CPU);
+    every other language (and en↔hi when an AI key is set) is one LLM call."""
+    from . import indictrans
+    from .captions import SUB2_LANGS
+    if src == dst:
+        return [dict(ln) for ln in lines]
+    eng = (os.getenv("TRANSLATE_ENGINE") or "auto").lower()
+    if {src, dst} == {"en", "hi"} and (eng == "indictrans" or (eng == "auto" and not llm.available())) and indictrans.available():
+        got = indictrans.translate([ln["text"] for ln in lines], src, dst)
+        return [{**ln, "text": t} for ln, t in zip(lines, got) if t]
+    if not llm.available():
+        raise ValueError("Captions के अनुवाद के लिए API & Keys में GEMINI_API_KEY (या ANTHROPIC_API_KEY) डालें"
+                         + (" — या server पर IndicTrans2 (WITH_INDICTRANS=1) चालू करें" if {src, dst} == {"en", "hi"} else ""))
+    names = {"en": "English", "hi": "Hindi (Devanagari script)", "bn": "Bengali", "mr": "Marathi", "gu": "Gujarati", "pa": "Punjabi (Gurmukhi)",
+             "ta": "Tamil", "te": "Telugu", "kn": "Kannada", "ml": "Malayalam", "ur": "Urdu", "es": "Spanish", "ar": "Arabic"}
+    if dst not in SUB2_LANGS:
+        raise ValueError("यह भाषा अभी नहीं")
+    items = [{"i": i, "t": ln["text"]} for i, ln in enumerate(lines)]
+    out: list[dict] = []
+    for k in range(0, len(items), 120):          # long videos: a few calls, not one huge one
+        part = items[k:k + 120]
+        prompt = (f"Translate these caption lines of a video from {names.get(src, src)} into {names[dst]} for on-screen subtitles.\n"
+                  "Rules: natural and short, easy to read in 2 seconds; keep the meaning; keep names and brand words; "
+                  "do not merge or split lines; keep every `i`.\n"
+                  'Reply as JSON: {"items": [{"i": 0, "t": "..."}]}\n\n' + json.dumps(part, ensure_ascii=False))
+        res = llm.ask_json(prompt, system="You are a professional subtitle translator. Reply with JSON only.",
+                           max_tokens=min(16000, 600 + sum(len(x["t"]) for x in part) * 4), timeout=180)
+        got = {}
+        for it in (res or {}).get("items", []) if isinstance(res, dict) else (res or []):
+            try:
+                if str(it.get("t") or "").strip():
+                    got[int(it["i"])] = str(it["t"]).strip()
+            except (TypeError, ValueError, KeyError, AttributeError):
+                continue
+        if len(got) < 0.8 * len(part):
+            raise ValueError("AI translation पूरा नहीं आया — थोड़ी देर बाद फिर कोशिश करें")
+        out.extend({**lines[x["i"]], "text": got[x["i"]]} for x in part if x["i"] in got)
+    return out
+
+
 def mix_voice_over(video, voice, out, *, duck: bool = True, start: float = 0.0, volume: float = 1.0) -> list[str]:
     """Montage / finished video + a voice (AI voice-over or the creator's own recording) → same picture, voice on top,
     its music ducked under the voice, loudness -14 LUFS. `start` = where in the video the voice begins, `volume` 0.2–3. → warnings."""

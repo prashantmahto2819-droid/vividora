@@ -15,6 +15,7 @@ Menu → Design · आवाज़ · 3D → **AI Tools** (`#/aitools`). Library
 | 📊 Charts | Animated bar / line chart, बड़ी संख्या (counter), timeline, A vs B, donut, steps — हिंदी/English, भारतीय गिनती (1,00,000), 16:9 / 9:16 / 1:1, dark / light / पारदर्शी | Manim Community (MIT) | CPU |
 | 🔤 अनुवाद | हिंदी ↔ English (dubbing में भी, जब Gemini key न हो या `TRANSLATE_ENGINE=indictrans`) | IndicTrans2 (AI4Bharat, MIT) — optional: `.env` में `WITH_INDICTRANS=1` | CPU |
 | ☁ GPU | 👄 Lip-sync — होंठ नई आवाज़ से मिलें (dubbing) | LatentSync (Apache-2.0) on fal.ai, ~$0.20 / clip (40 s तक) | rented GPU |
+| ☁ GPU | ⏩ AI Extend — clip जल्दी ख़त्म हो रहा हो तो वही shot ~5 s और (Premiere के "Generative Extend" जैसा) | आख़िरी frame → Wan 2.2 image-to-video on fal.ai, ~$0.20 | rented GPU |
 | ☁ GPU | 🧊 Image → 3D (.glb) | TRELLIS.2 (Microsoft) on fal.ai | rented GPU |
 
 Models पहली बार इस्तेमाल पर अपने-आप download होते हैं (IS-Net/BiRefNet: GitHub, LaMa: Hugging Face) और worker के
@@ -25,6 +26,13 @@ Models पहली बार इस्तेमाल पर अपने-आ�
 LottieFiles से free animation (.json / .lottie) download करके "अपना Lottie" से upload करें — उसका भी text / रंग बदलता है।
 
 ## बदले / सुधरे हिस्से
+- **Timeline Editor (`#/timeline`):** menu से सीधे खाली timeline — videos / photos (computer से या Library से) क्रम में डालो, कोई auto-cut नहीं,
+  editor खुलते ही Media tab। Editor के अंदर भी computer से file खींचकर छोड़ो → मुख्य timeline या overlay (audio → music / sfx)।
+- **🖥 Screen recording (Record page):** 📷 Camera · 🖥 Screen · 🖥+📷 दोनों (Loom जैसा — screen के कोने में गोल camera)।
+  Mic + tab/system की आवाज़ एक साथ; recording device पर भी save होती है, फिर upload → auto edit। Computer के Chrome / Edge में।
+- **🌐 दूसरी भाषा में captions (Editor → Captions):** बोली गई line के नीचे उसका अनुवाद (English, हिन्दी, বাংলা, मराठी, ગુજરાતી, ਪੰਜਾਬੀ,
+  தமிழ், తెలుగు, ಕನ್ನಡ, മലയാളം, اردو, Español, العربية)। Gemini/Claude key से; हिंदी↔English IndicTrans2 से मुफ़्त भी।
+  अनुवाद source timeline पर रहता है — बाद में कट बदलो तो भी सही जगह रहता है। रंग / आकार / जगह बदलें, हर line सुधारें, `.srt` download।
 - **AI video (Auto Documentary के AI clips):** default अब **Wan 2.2** (Alibaba, Apache-2.0 open weights) — `fal-ai/wan/v2.2-a14b/image-to-video`,
   480p, ~5 s, $0.04/second। पुराना LTX-Video चाहिए: `.env` में `AI_VIDEO_MODEL=fal-ai/ltx-video/image-to-video`।
 - **Auto Documentary:** जिस scene की narration में असली आँकड़े हों (तुलना, साल-दर-साल, हिस्सा, बड़ी संख्या, तारीख़ें), वहाँ AI script अपने-आप 📊 animated chart (Manim) रखता है — तस्वीर की जगह। Documentary page पर checkbox से बंद कर सकते हैं।

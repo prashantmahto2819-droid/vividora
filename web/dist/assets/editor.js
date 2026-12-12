@@ -933,6 +933,14 @@ function renderOverlay() {
       html += `<div class="ov-cap" style="${place};font-family:'${font}',var(--font);font-weight:${boldOn};font-style:${italic ? "italic" : "normal"};${spacing}font-size:${size}px;color:${primary};${glow}${box}">${words}</div>`;
     }
   }
+  const s2 = E.rs.effects.sub2;
+  if (s2 && s2.enabled !== false && Array.isArray(s2.lines)) {
+    const ln = s2.lines.find((x) => t >= x.start && t < x.end);
+    if (ln) { const sz = (cs?.size || 0.06) * base * (E.rs.captions.size_scale || 1) * (E.ratio === "16:9" ? 0.8 : 1) * (s2.size || 0.8);
+      const mainBottom = (E.rs.captions.position || cs?.position || "bottom") === "bottom" && E.rs.burn_captions !== false;
+      const place = s2.position === "top" ? "top:7%" : mainBottom ? `bottom:max(3%, calc(${E.ratio === "16:9" ? 8 : 20}% - ${sz * 1.55}px))` : "bottom:7%";
+      html += `<div class="ov-cap ov-sub2" style="${place};font-family:${["en", "es"].includes(s2.lang) ? "'Poppins'," : ""}var(--font);font-weight:600;font-size:${sz}px;color:${s2.color || "#ffe27a"};-webkit-text-stroke:${Math.max(1, base * 0.008)}px #000;paint-order:stroke fill">${esc(ln.text)}</div>`; }
+  }
   $("#ovl-text", ovl).innerHTML = html;
   // effect/filter clips under the playhead change the look of the video while it plays
   const vf = videoFilter(); if (vf !== E.vf) { E.vf = vf; const v = $("#pv", E.root); if (v) v.style.filter = vf; const cv = $("#pv-cut", E.root); if (cv) cv.style.filter = vf; }
@@ -1185,6 +1193,37 @@ function touch() {
   if (now !== E.last) { clearTimeout(E.histT); if (!E.histPending) { E.histPending = E.last; } E.histT = setTimeout(() => { if (E.histPending != null && E.histPending !== snapshot()) { E.hist.push(E.histPending); if (E.hist.length > 60) E.hist.shift(); E.redo = []; updateHistoryButtons(); } E.histPending = null; }, 400); E.last = now; }
   E.dirty = true; E.ver++; $("#ed-save", E.root).textContent = "बदलाव सेव हो रहे…"; clearTimeout(E.saveT); E.saveT = setTimeout(() => save(false), 1500); renderTimeline(); renderOverlay(); }
 // Saves run one after another (never two PATCHes in flight — an older one finishing last would put old edits back).
+// ---- 🌐 bilingual captions: the transcript translated once (server: LLM or IndicTrans2), kept in effects.sub2 on the
+// source timeline, so it follows every later cut; the render puts it under the spoken-language captions.
+const SUB2_LANGS = [["en", "English"], ["hi", "हिन्दी"], ["bn", "বাংলা"], ["mr", "मराठी"], ["gu", "ગુજરાતી"], ["pa", "ਪੰਜਾਬੀ"], ["ta", "தமிழ்"], ["te", "తెలుగు"], ["kn", "ಕನ್ನಡ"], ["ml", "മലയാളം"], ["ur", "اردو"], ["es", "Español"], ["ar", "العربية"]];
+function sub2Html(dis) {
+  const { esc } = E.ctx; const s2 = E.rs.effects.sub2 || {}; const n = (s2.lines || []).length;
+  return `<h4>🌐 दूसरी भाषा में भी captions</h4>
+    <p class="small muted">बोली गई line के नीचे उसका अनुवाद — दूसरी भाषा वाले दर्शक भी समझें (YouTube / Reels पर reach बढ़ती है)।</p>
+    <div class="irow">${field("भाषा", `<select id="s2-lang" ${dis}>${SUB2_LANGS.map(([k, l]) => `<option value="${k}" ${(s2.lang || "en") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}${field("", `<button class="btn small" id="s2-go" ${dis}>${n ? "🔁 फिर से अनुवाद" : "🌐 अनुवाद करो"}</button>`)}</div>
+    ${n ? `<div class="irow"><label class="chk small"><input type="checkbox" id="s2-on" ${s2.enabled !== false ? "checked" : ""} ${dis}> दिखाओ (${n} lines · ${esc((SUB2_LANGS.find((x) => x[0] === s2.lang) || [, s2.lang])[1])})</label></div><div class="irow">${field("जगह", `<select id="s2-pos" ${dis}><option value="below" ${s2.position !== "top" ? "selected" : ""}>captions के नीचे</option><option value="top" ${s2.position === "top" ? "selected" : ""}>ऊपर</option></select>`)}${field("रंग", `<input type="color" id="s2-color" value="${s2.color || "#ffe27a"}" ${dis}>`)}${field("आकार", `<input type="range" id="s2-size" min="0.5" max="1.2" step="0.02" value="${s2.size || 0.8}" ${dis}>`)}</div>
+    <details class="small"><summary>अनुवाद देखें / सुधारें</summary><div class="s2-lines">${(s2.lines || []).map((ln, i) => `<div class="irow"><span class="muted" style="min-width:3.2em">${fmtT(ln.start)}</span><input data-s2i="${i}" value="${esc(ln.text)}" ${dis}></div>`).join("")}</div></details>
+    <div class="irow"><button class="btn small quiet" id="s2-srt">⬇ अनुवाद .srt</button><button class="btn small quiet danger" id="s2-del" ${dis}>हटाओ</button></div>` : ""}`;
+}
+function fmtT(t) { t = Math.max(0, +t || 0); const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${String(s).padStart(2, "0")}`; }
+function bindSub2(panel) {
+  const on = (sel, ev, fn) => { const el = $(sel, panel); if (el) el[ev] = fn; };
+  const cfg = () => (E.rs.effects.sub2 = E.rs.effects.sub2 || {});
+  on("#s2-go", "onclick", async (ev) => { const b = ev.target; const lang = $("#s2-lang", panel).value; b.disabled = true; b.textContent = "⏳ अनुवाद हो रहा है…";
+    try { const r = await E.ctx.api("POST", `/projects/${E.pid}/captions/translate`, { lang });
+      Object.assign(cfg(), { lang: r.lang, lines: r.lines, enabled: true }); touch(); renderPanel(); E.ctx.toast(`🌐 ${r.lines.length} lines का अनुवाद हो गया — export में captions के नीचे दिखेगा`, 5000); }
+    catch (e) { b.disabled = false; b.textContent = "🌐 अनुवाद करो"; E.ctx.toast(e.message || "अनुवाद नहीं हुआ", 7000); } });
+  on("#s2-on", "onchange", (ev) => { cfg().enabled = ev.target.checked; touch(); renderOverlay(); });
+  on("#s2-pos", "onchange", (ev) => { cfg().position = ev.target.value; touch(); renderOverlay(); });
+  on("#s2-color", "oninput", (ev) => { cfg().color = ev.target.value; touch(); renderOverlay(); });
+  on("#s2-size", "oninput", (ev) => { cfg().size = +ev.target.value; touch(); renderOverlay(); });
+  $$("[data-s2i]", panel).forEach((el) => { el.onchange = () => { const ln = (cfg().lines || [])[+el.dataset.s2i]; if (ln) { ln.text = el.value.trim(); touch(); renderOverlay(); } }; });
+  on("#s2-del", "onclick", () => { if (!confirm("अनुवाद वाले captions हटाएँ?")) return; delete E.rs.effects.sub2; touch(); renderPanel(); renderOverlay(); });
+  on("#s2-srt", "onclick", () => { const t = (x) => { const ms = Math.round(x * 1000); const p = (n, l = 2) => String(n).padStart(l, "0"); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+    const s2 = cfg(); const srt = (s2.lines || []).map((ln, i) => `${i + 1}\n${t(ln.start)} --> ${t(ln.end)}\n${ln.text}\n`).join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([srt], { type: "text/plain" })); a.download = `captions-${s2.lang || "xx"}.srt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
+}
+
 function save(loud) {
   if (!E || !E.canEdit) return Promise.resolve(true);
   const ed = E; clearTimeout(ed.saveT);
@@ -1803,6 +1842,7 @@ function renderPanel() {
       <div class="irow">${field("अक्षर", `<input type="color" id="cap-primary" value="${ov.primary || "#ffffff"}" ${dis}>`)}${field("highlight", `<input type="color" id="cap-highlight" value="${ov.highlight || "#ffd400"}" ${dis}>`)}${field("outline", `<input type="color" id="cap-outline-color" value="${ov.outline_color || "#000000"}" ${dis}>`)}${field("", `<label class="chk small"><input type="checkbox" id="cap-usecolors" ${ov.primary ? "checked" : ""} ${dis}> रंग लागू</label>`)}</div>
       <div class="irow"><label class="chk small"><input type="checkbox" id="cap-italic" ${ov.italic === true ? "checked" : ""} ${dis}> <i>तिरछा (italic)</i></label><label class="chk small"><input type="checkbox" id="cap-upper" ${ov.uppercase === true ? "checked" : ""} ${dis}> ABC uppercase</label><label class="chk small"><input type="checkbox" id="cap-bold" ${ov.bold === false ? "" : "checked"} ${dis}> <b>bold</b></label></div>
       <div class="irow">${field("अक्षरों के बीच जगह", `<input type="range" id="cap-spacing" min="-0.005" max="0.02" step="0.001" value="${ov.letter_spacing === "" || ov.letter_spacing == null ? 0 : ov.letter_spacing}" ${dis}>`)}${field("outline मोटाई", `<input type="range" id="cap-outline" min="0" max="3" step="0.1" value="${ov.outline_scale === "" || ov.outline_scale == null ? 1 : ov.outline_scale}" ${dis}>`)}${field("shadow", `<input type="range" id="cap-shadow" min="0" max="3" step="0.1" value="${ov.shadow_scale === "" || ov.shadow_scale == null ? 1 : ov.shadow_scale}" ${dis}>`)}</div>
+      ${sub2Html(dis)}
       <h4>Hook (शुरू के 3 सेकंड)</h4>${field("", `<input id="hook" value="${esc(E.rs.hook.text || "")}" placeholder="4 बजे उठने वाला लड़का" ${dis}>`)}
       <h4>Caption text सुधारें · ${captionChunks().length}</h4><p class="small muted">किसी line पर क्लिक करके शब्द बदलें (गलत सुना हो तो)। Enter = सेव। आपके सुधार channel याद रखता है — अगली videos में अपने-आप ठीक होंगे।</p>
       <div class="irow"><input id="fr-find" placeholder="गलत शब्द" ${dis}><input id="fr-repl" placeholder="सही शब्द" ${dis}><button class="btn small" id="fr-go" ${dis}>सब बदलें</button></div>
@@ -2078,6 +2118,7 @@ function bindPanel() {
     c.italic = $("#cap-italic", panel).checked ? true : ""; c.uppercase = $("#cap-upper", panel).checked ? true : ""; c.bold = $("#cap-bold", panel).checked ? "" : false;
     c.letter_spacing = +$("#cap-spacing", panel).value || ""; c.outline_scale = +$("#cap-outline", panel).value === 1 ? "" : +$("#cap-outline", panel).value; c.shadow_scale = +$("#cap-shadow", panel).value === 1 ? "" : +$("#cap-shadow", panel).value;
     c.max_words = +$("#cap-maxw", panel).value || ""; c.max_lines = +$("#cap-maxl", panel).value || ""; touch(); };
+  bindSub2(panel);
   ["#cap-size", "#cap-pos", "#cap-font", "#cap-primary", "#cap-highlight", "#cap-outline-color", "#cap-usecolors", "#cap-italic", "#cap-upper", "#cap-bold", "#cap-spacing", "#cap-outline", "#cap-shadow", "#cap-maxw", "#cap-maxl"].forEach((s) => on(s, "oninput", capSync));
   // caption lines: typing updates preview + timeline right away (the input keeps pointing at the same words)
   $$(".capedit", panel).forEach((inp) => { inp._ws = captionAt(+inp.dataset.capst)?.words;

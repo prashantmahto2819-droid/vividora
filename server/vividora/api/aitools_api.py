@@ -64,8 +64,8 @@ def _queue(user: dict, kind: str, payload: dict) -> dict:
         tp = service.tools_project(c, user["workspace_id"])
         busy = c.execute(f"SELECT COUNT(*) FROM jobs WHERE project_id = ? AND kind IN ({','.join('?' * len(KINDS))}) AND status IN ('queued','running')",
                          (tp["id"], *KINDS)).fetchone()[0]
-        if busy >= 12:
-            raise ApiError(409, "पहले के काम पूरे होने दें (12 से ज़्यादा line में नहीं)")
+        if busy >= 16:
+            raise ApiError(409, "पहले के काम पूरे होने दें (16 से ज़्यादा line में नहीं)")
         job = queue.enqueue(c, tp["id"], kind, {**payload, "user_id": user["id"]})
         service.log(c, user["workspace_id"], f"aitools.{kind}", user_id=user["id"], project_id=tp["id"],
                     detail={k: v for k, v in payload.items() if k != "mask"})
@@ -81,7 +81,8 @@ async def state(request: Request, user: dict):
     from ..engine import meter
     return ok({"photo": {"models": photoai.status(), "labels": photoai.LABELS},
                "video": enhance.status(), "ops": enhance.OPS,
-               "cloud": {"ready": cloudgpu.ready(), "lipsync_usd": meter.price("lipsync"), "image3d_usd": meter.price("image3d_cloud")},
+               "cloud": {"ready": cloudgpu.ready(), "lipsync_usd": meter.price("lipsync"), "image3d_usd": meter.price("image3d_cloud"),
+                         "extend_usd": round((meter.price("ai_video") or 0.04) * 5, 2)},
                "translate": {"indictrans": __import__("vividora.engine.indictrans", fromlist=["x"]).available()},
                "charts": {"ok": _manim_ok(), "templates": __import__("vividora.engine.manimgen", fromlist=["x"]).TEMPLATES},
                "jobs": [_view(j) for j in jobs]})
@@ -144,6 +145,18 @@ async def lipsync(request: Request, user: dict):
     v = _item(user, b.get("library_id"), ("broll",), "चेहरे वाला video चुनें")
     a = _item(user, b.get("audio_id"), ("voice", "sfx", "music"), "नई आवाज़ (audio) चुनें")
     return _queue(user, "cloudai", {"op": "lipsync", "library_id": v["id"], "ext": _ext(v), "audio_id": a["id"], "audio_ext": _ext(a)})
+
+
+@require("editor")
+async def extend(request: Request, user: dict):
+    """AI Extend: a clip that ends too soon keeps going ~5 s (its last frame → Wan 2.2 image-to-video)."""
+    rate_limit(request, "aitools_gpu", 10)
+    if not cloudgpu.ready():
+        raise ApiError(422, "fal.ai key नहीं है — API & Keys में डालें")
+    b = await body(request)
+    v = _item(user, b.get("library_id"), ("broll",), "कोई video चुनें")
+    return _queue(user, "cloudai", {"op": "extend", "library_id": v["id"], "ext": _ext(v), "prompt": str(b.get("prompt") or "")[:400],
+                                    "join": b.get("join", True) is not False})
 
 
 @require("editor")
@@ -277,6 +290,7 @@ routes = [
     Route("/aitools/video", video, methods=["POST"]),
     Route("/aitools/scenes", scenes, methods=["POST"]),
     Route("/aitools/lipsync", lipsync, methods=["POST"]),
+    Route("/aitools/extend", extend, methods=["POST"]),
     Route("/aitools/image3d", image3d, methods=["POST"]),
     Route("/aitools/jobs/{job_id}", job_state),
     Route("/aitools/chart", chart, methods=["POST"]),

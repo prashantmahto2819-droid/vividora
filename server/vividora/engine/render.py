@@ -30,6 +30,7 @@ from . import compose, protools  # pro compositing / main-video pro tools (addit
 from . import effects as fx
 from . import ffmpeg
 from .autocut import keep_segments, map_words, remap_words, words_of
+from . import captions
 from .captions import build_ass, build_srt, resolve_style
 from .ffmpeg import ProgressFn
 
@@ -454,6 +455,9 @@ def render(*, video: Path, audio: Path | None, meta: dict, edl: dict, transcript
                  "words": [{**wd, "start": float(wd.get("start", 0)) - seek, "end": float(wd.get("end", 0)) - seek}
                            for wd in (sg.get("words") or [])]}
                 for sg in (transcript.get("segments") or [])]}
+    # second-language captions (effects.sub2.lines, on the SOURCE timeline — they follow every later cut)
+    sub2 = e.get("sub2") if isinstance(e.get("sub2"), dict) and e["sub2"].get("enabled", True) else None
+    sub2_src = captions.sub2_words(sub2.get("lines") or [], seek or 0.0) if sub2 else []
     e_tr_default = (effects or {}).get("transition") or "none"
     segs = _segment_timeline(_plan_segments(keep, edl, e_tr_default, (effects or {}).get("speed") or edl.get("speed")))
     use_segments = any(fx.is_xfade(sg["tr"]) or sg["rate"] != 1.0 for sg in segs)
@@ -478,10 +482,13 @@ def render(*, video: Path, audio: Path | None, meta: dict, edl: dict, transcript
         words = map_words([{**wd, "end": min(wd["end"], wd["start"] + 3)} for wd in raw_words],
                           [(sg["a"], sg["b"]) for sg in segs],
                           lambda t: to_out(t) if to_out(t) is not None else to_out(t - 1e-3))
+        sub2_out = map_words(sub2_src, [(sg["a"], sg["b"]) for sg in segs],
+                             lambda t: to_out(t) if to_out(t) is not None else to_out(t - 1e-3)) if sub2_src else []
     else:
         new_dur = sum(b - a for a, b in keep)
         cuts = _cut_points(keep)
         words = remap_words(src_words(), keep) if transcript else []
+        sub2_out = remap_words(sub2_src, keep) if sub2_src else []
     dub_offset = 0.0
     if dub_path:
         # the dub is timed on the full video's output timeline; a Short starts somewhere inside it
@@ -493,6 +500,7 @@ def render(*, video: Path, audio: Path | None, meta: dict, edl: dict, transcript
             # captions follow what is actually heard (translated / re-voiced text)
             words = [{**wd, "start": max(0.0, round(float(wd["start"]) - dub_offset, 3)), "end": round(float(wd["end"]) - dub_offset, 3)}
                      for wd in dub_words if float(wd["end"]) - dub_offset > 0 and float(wd["start"]) - dub_offset < new_dur]
+            sub2_out = []   # the dub already speaks another language
     style = resolve_style(style, caption_overrides) if style else style
     burn = preset.get("burn_captions", True) if burn_captions is None else burn_captions
     work = out_dir / f".{name}"
@@ -786,7 +794,10 @@ def render(*, video: Path, audio: Path | None, meta: dict, edl: dict, transcript
 
     # ---- captions + hook + titles (one ASS file)
     titles = [t for t in (e.get("titles") or []) if t.get("text") and not (t.get("behind") and body)]
-    has_text = (burn and words and style) or (hook and hook.get("text")) or titles
+    s2_style, s2_events = (captions.sub2_events(sub2_out, sub2, style or {}, w, h, float(preset.get("caption_margin_v", 0.2)),
+                                                float(preset.get("caption_scale", 1.0)), main_on=bool(burn and words and style))
+                           if sub2_out else ("", []))
+    has_text = (burn and words and style) or (hook and hook.get("text")) or titles or s2_events
     tail = ""
     if has_text:
         t_style, t_events = fx.title_events(titles, w, h, (style or {}).get("font", "Poppins")) if titles else ("", [])
@@ -795,7 +806,8 @@ def render(*, video: Path, audio: Path | None, meta: dict, edl: dict, transcript
             build_ass(words if (burn and style) else [], style or {}, w, h,
                       margin_v_ratio=float(preset.get("caption_margin_v", 0.2)),
                       scale=float(preset.get("caption_scale", 1.0)), hook=hook, duration=new_dur,
-                      extra_styles=[t_style] if t_style else None, extra_events=t_events, speaker_colors=spk_colors),
+                      extra_styles=[x for x in (t_style, s2_style) if x] or None, extra_events=[*t_events, *s2_events],
+                      speaker_colors=spk_colors),
             encoding="utf-8",
         )
         # ass + complex shaping: HarfBuzz places Devanagari matras (ि, र्) correctly

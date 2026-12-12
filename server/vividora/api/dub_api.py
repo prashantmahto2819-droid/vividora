@@ -146,7 +146,33 @@ async def delete_dub(request: Request, user: dict):
     return ok()
 
 
+@require("editor")
+async def translate_captions(request: Request, user: dict):
+    """Bilingual captions: the transcript's lines translated into another language → the editor keeps them in
+    effects.sub2 (source timeline) and every render shows them under the spoken-language captions."""
+    from starlette.concurrency import run_in_threadpool
+    from ..engine.captions import SUB2_LANGS
+    from .deps import rate_limit
+    rate_limit(request, "sub2", 10, 5)
+    p = own_project(request, user)
+    data = await body(request)
+    dst = str(data.get("lang") or "en")
+    if dst not in SUB2_LANGS:
+        raise ApiError(422, "यह भाषा अभी नहीं")
+    tr = p.get("transcript") or {}
+    lines = dub.source_lines(tr)
+    if not lines:
+        raise ApiError(400, "पहले transcript बनने दें — उसी से captions का अनुवाद होता है")
+    src = dub.detect_lang(" ".join(ln["text"] for ln in lines[:40]), tr.get("language"))
+    try:
+        out = await run_in_threadpool(dub.translate_captions, lines, src, dst)
+    except ValueError as e:
+        raise ApiError(422, str(e))
+    return ok({"lang": dst, "source_lang": src, "lines": out, "langs": SUB2_LANGS})
+
+
 routes = [
+    Route("/projects/{project_id}/captions/translate", translate_captions, methods=["POST"]),
     Route("/projects/{project_id}/dub", create_dub, methods=["POST"]),
     Route("/projects/{project_id}/dub/{asset_id}", delete_dub, methods=["DELETE"]),
     Route("/projects/{project_id}/dub/{asset_id}/lines", dub_lines, methods=["GET"]),

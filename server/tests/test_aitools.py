@@ -60,7 +60,7 @@ class Fal(BaseHTTPRequestHandler):
             return self._send({"status": "COMPLETED"})
         if self.path.startswith("/r/"):
             m = self.path[3:]
-            if "latentsync" in m:
+            if "latentsync" in m or "/wan/" in m:
                 return self._send({"video": {"url": f"{base}/f/out.mp4"}})
             return self._send({"model_glb": {"url": f"{base}/f/model.glb"}})
         if self.path.startswith("/f/"):
@@ -160,6 +160,7 @@ def main() -> None:
             "scenes": api("POST", "/aitools/scenes", {"library_id": clip["id"], "split": True}, expect=201)["job"],
             "lipsync": api("POST", "/aitools/lipsync", {"library_id": clip["id"], "audio_id": voice["id"]}, expect=201)["job"],
             "image3d": api("POST", "/aitools/image3d", {"library_id": photo["id"]}, expect=201)["job"],
+            "extend": api("POST", "/aitools/extend", {"library_id": clip["id"], "prompt": "camera pushes in"}, expect=201)["job"],
         }
         lot = api("GET", "/aitools/lottie", expect=200)
         assert len(lot["starter"]) >= 12 and any(x["key"] == "lower-third" and len(x["texts"]) == 2 for x in lot["starter"])
@@ -221,7 +222,13 @@ def main() -> None:
                                             str(path_of(b2))], capture_output=True, text=True).stdout)["streams"][0]
             assert pr["codec_name"] == "vp9" and (pr["width"], pr["height"]) == (480, 854) and b2["meta"]["alpha"] and b2["name"].startswith("📊"), (pr, b2)
         models = {m for m, _ in Fal.seen}
-        assert models == {"fal-ai/latentsync", "fal-ai/trellis-2"}, models
+        assert models == {"fal-ai/latentsync", "fal-ai/trellis-2", "fal-ai/wan/v2.2-a14b/image-to-video"}, models
+        wb = next(b for m, b in Fal.seen if "/wan/" in m)
+        assert wb["image_url"].startswith("data:image/png;base64,") and wb["prompt"] == "camera pushes in"
+        ex_it = done["extend"]["items"][0]
+        ex = enhance.probe(path_of(ex_it))
+        src_d = enhance.probe(path_of(clip))["dur"]
+        assert ex_it["name"].endswith("AI extend") and ex["dur"] > src_d + 0.5 and ex["audio"] and (ex["w"], ex["h"]) == (320, 240), (ex, src_d)
         ls = next(b for m, b in Fal.seen if m == "fal-ai/latentsync")
         assert ls["video_url"].startswith("data:video/mp4;base64,") and ls["audio_url"].startswith("data:audio/mpeg;base64,")
         names = sorted(r[0] for r in con.execute("SELECT name FROM library WHERE source IN ('photoai','enhance','scenes','cloudai')"))

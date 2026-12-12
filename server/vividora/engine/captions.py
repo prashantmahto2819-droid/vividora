@@ -297,6 +297,83 @@ def build_ass(words: list[dict], style: dict, width: int, height: int, *, margin
     return "\n".join(lines) + "\n"
 
 
+# ---- second-language captions (bilingual: the spoken line + its translation under it)
+SUB2_LANGS = {"en": "English", "hi": "हिन्दी", "bn": "বাংলা", "mr": "मराठी", "gu": "ગુજરાતી", "pa": "ਪੰਜਾਬੀ",
+              "ta": "தமிழ்", "te": "తెలుగు", "kn": "ಕನ್ನಡ", "ml": "മലയാളം", "ur": "اردو", "es": "Español", "ar": "العربية"}
+
+
+def sub2_words(lines: list[dict], seek: float = 0.0) -> list[dict]:
+    """Translated lines on the source timeline → evenly spread pseudo-words (each tagged with its line `li`),
+    so the render can move them through exactly the same cut / speed mapping as the spoken words."""
+    out: list[dict] = []
+    for li, ln in enumerate(lines or []):
+        try:
+            a, b = float(ln["start"]) - seek, float(ln["end"]) - seek
+        except (KeyError, TypeError, ValueError):
+            continue
+        toks = str(ln.get("text") or "").split()
+        if not toks or b <= a:
+            continue
+        step = (b - a) / len(toks)
+        out.extend({"w": t, "li": li, "start": a + i * step, "end": a + (i + 1) * step} for i, t in enumerate(toks))
+    return out
+
+
+def sub2_events(words: list[dict], cfg: dict, style: dict, width: int, height: int, margin_v_ratio: float,
+                scale: float = 1.0, *, main_on: bool = True) -> tuple[str, list[str]]:
+    """Mapped pseudo-words → (ASS style line, dialogue events). One event per kept run of a line; a run that jumps
+    over a cut of > 1.2 s is split. Sits just under the main captions (or at the bottom when those are elsewhere)."""
+    if not words:
+        return "", []
+    base = min(width, height)
+    k = max(0.5, min(1.2, float(cfg.get("size", 0.8) or 0.8)))
+    size = round(float(style.get("size", 0.06)) * base * scale * k)
+    lang = str(cfg.get("lang") or "en")
+    font = cfg.get("font") or ("Poppins" if lang in ("en", "es") else style.get("font", "Noto Sans Devanagari"))
+    color = ass_color(cfg.get("color") or "#FFE27A")
+    outline = round(max(0.004, float(style.get("outline", 0.005))) * base, 1)
+    pos = cfg.get("position") or "below"
+    main_pos = style.get("position", "bottom")
+    if pos == "top":
+        align, mv = 8, round(0.08 * height)
+    elif main_on and main_pos == "bottom":
+        align, mv = 2, max(round(0.03 * height), round(margin_v_ratio * height - size * 1.55))
+    else:
+        align, mv = 2, round(0.07 * height)
+    mlr = round(0.07 * width)
+    style_line = (f"Style: Sub2,{font},{size},{color},{color},{ass_color('#000000')},{ass_color('#000000', 0.5)},-1,0,0,0,100,100,0,0,"
+                  f"1,{outline},0,{align},{mlr},{mlr},{mv},1")
+    events: list[str] = []
+    run: list[dict] = []
+
+    maxc = max(14, int((width - 2 * mlr) / max(1.0, size * 0.55)))   # this ASS never wraps by itself (WrapStyle 2)
+
+    def flush():
+        # a long line → several ≤ 2-row pieces, each shown while its share of the line is spoken
+        piece: list[dict] = []
+        pieces: list[list[dict]] = []
+        for wd in run:
+            if piece and len(" ".join(x["w"] for x in piece + [wd])) > 2 * maxc:
+                pieces.append(piece)
+                piece = []
+            piece.append(wd)
+        if piece:
+            pieces.append(piece)
+        for pc in pieces:
+            texts = [_esc(x["w"]) for x in pc]
+            brk = _wrap(texts, maxc, 2)
+            txt = "".join(t + (("\\N" if i in brk else " ") if i < len(texts) - 1 else "") for i, t in enumerate(texts))
+            a, b = pc[0]["start"], max(pc[-1]["end"], pc[0]["start"] + 0.4)
+            events.append(f"Dialogue: 2,{_t(a)},{_t(b)},Sub2,,0,0,0,,{txt}")
+    for wd in sorted(words, key=lambda x: (x["start"], x.get("li", 0))):
+        if run and (wd.get("li") != run[-1].get("li") or wd["start"] - run[-1]["end"] > 1.2):
+            flush()
+            run = []
+        run.append(wd)
+    flush()
+    return style_line, events
+
+
 def build_srt(words: list[dict], max_words: int = 9, max_chars: int = 42) -> str:
     out = []
     chunks = chunk_words(_timed(words), max_words, max_chars)

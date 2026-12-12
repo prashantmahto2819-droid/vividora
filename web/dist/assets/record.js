@@ -51,9 +51,10 @@ export function mount(root, ctx) {
   R = { ctx, root, stream: null, rec: null, chunks: [], t0: 0, timer: null, state: "idle", devices: { cams: [], mics: [] },
     facing: prefs.facing || "user", camId: prefs.camId || "", micId: prefs.micId || "", res: prefs.res || "auto", fps: prefs.fps || "auto", mirror: prefs.mirror !== false, micGain: ["auto", "1", "2", "4", "8", "16"].includes(String(prefs.micGain)) ? String(prefs.micGain) : "auto",
     tp: { on: true, size: prefs.tpSize || 30, speed: prefs.tpSpeed || 40, opacity: prefs.tpOpacity ?? 0.75, mirror: !!prefs.tpMirror, x: prefs.tpX ?? 20, y: prefs.tpY ?? 56, w: prefs.tpW ?? 360, h: prefs.tpH ?? 220, full: false, playing: false, text: prefs.tpText || "" },
-    scriptIdea: null, blob: null, language: prefs.language || "auto" };
+    scriptIdea: null, blob: null, language: prefs.language || "auto", src: ["camera", "screen", "both"].includes(prefs.src) ? prefs.src : "camera" };
   root.innerHTML = `<div class="rec">
     <header class="rec-top"><a class="ibtn" href="#/" title="वापस">←</a><b>Record</b><span class="small muted" id="rec-info"></span><span class="grow"></span>
+      <span class="seg rec-src" id="rec-src">${[["camera", "📷 Camera"], ["screen", "🖥 Screen"], ["both", "🖥+📷 दोनों"]].map(([k, l]) => `<button type="button" data-src="${k}" class="${R.src === k ? "on" : ""}">${l}</button>`).join("")}</span>
       <button class="btn small quiet" id="rec-settings-btn">⚙ settings</button><button class="btn small quiet" id="rec-tp-btn">📜 teleprompter</button></header>
     <div class="rec-stage" id="rec-stage">
       <video id="rec-pv" autoplay playsinline muted></video>
@@ -107,17 +108,62 @@ export function mount(root, ctx) {
     </div>
   </div>`;
   bind();
-  start();
+  if (R.src === "camera") start(); else screenIdle();
   loadScripts();
   checkRecovery();
 }
 export function unmount() { if (!R) return; stop(); document.removeEventListener("keydown", onKey); clearInterval(R.timer); cancelAnimationFrame(R.raf); R = null; }
 
-function savePrefs() { try { localStorage.setItem("vividora_rec", JSON.stringify({ micGain: R.micGain, facing: R.facing, camId: R.camId, micId: R.micId, res: R.res, fps: R.fps, mirror: R.mirror, language: R.language, tpSize: R.tp.size, tpSpeed: R.tp.speed, tpOpacity: R.tp.opacity, tpMirror: R.tp.mirror, tpX: R.tp.x, tpY: R.tp.y, tpW: R.tp.w, tpH: R.tp.h, tpText: R.tp.text })); } catch {} }
+function savePrefs() { try { localStorage.setItem("vividora_rec", JSON.stringify({ micGain: R.micGain, facing: R.facing, camId: R.camId, micId: R.micId, res: R.res, fps: R.fps, mirror: R.mirror, language: R.language, src: R.src, tpSize: R.tp.size, tpSpeed: R.tp.speed, tpOpacity: R.tp.opacity, tpMirror: R.tp.mirror, tpX: R.tp.x, tpY: R.tp.y, tpW: R.tp.w, tpH: R.tp.h, tpText: R.tp.text })); } catch {} }
 
+// 🖥 screen recording (tutorials, app demos): the screen — optionally with the camera in a round bubble — drawn
+// into one canvas, so everything after this (sound levelling, local safety copy, upload) works exactly as for a camera.
+async function startScreen() {
+  const err = $("#rec-err", R.root);
+  if (!navigator.mediaDevices?.getDisplayMedia) { err.hidden = false; err.textContent = "यह browser screen recording नहीं करता — computer पर Chrome / Edge में खोलें।"; return false; }
+  let scr;
+  try { scr = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: true }); }
+  catch (e) { err.hidden = false; err.textContent = "screen share नहीं मिला — “Share” दबाएँ। (" + e.message + ")"; return false; }
+  let mic = null, cam = null;
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 };
+  if (R.micId) audio.deviceId = { exact: R.micId };
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio, video: R.src === "both" ? (R.camId ? { deviceId: { exact: R.camId } } : { facingMode: "user", width: { ideal: 640 } }) : false }); }
+  catch { try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { mic = null; } }
+  if (mic && R.src === "both") { const vt = mic.getVideoTracks()[0]; if (vt) { cam = document.createElement("video"); cam.muted = true; cam.playsInline = true; cam.srcObject = new MediaStream([vt]); cam.play().catch(() => {}); } }
+  const sv = document.createElement("video"); sv.muted = true; sv.playsInline = true; sv.srcObject = new MediaStream(scr.getVideoTracks()); await sv.play().catch(() => {});
+  const st = scr.getVideoTracks()[0].getSettings();
+  const W = (st.width || 1920) & ~1, H = (st.height || 1080) & ~1;
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d");
+  const draw = () => { if (!R || !R.screen) return;
+    g.drawImage(sv, 0, 0, W, H);
+    if (cam && cam.videoWidth) { const d = Math.round(Math.min(W, H) * 0.26), x = W - d - Math.round(W * 0.025), y = H - d - Math.round(H * 0.04);
+      g.save(); g.beginPath(); g.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); g.closePath(); g.clip();
+      const s = Math.max(d / cam.videoWidth, d / cam.videoHeight); const cw = cam.videoWidth * s, ch = cam.videoHeight * s;
+      g.translate(x + d / 2, 0); g.scale(-1, 1); g.drawImage(cam, -cw / 2, y + (d - ch) / 2, cw, ch); g.restore();
+      g.lineWidth = Math.max(4, d * 0.03); g.strokeStyle = "#ffffff"; g.beginPath(); g.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); g.stroke(); }
+    R.screen.raf = requestAnimationFrame(draw); };
+  // mic + the screen's own sound (a video / app playing) → one track
+  const AC = window.AudioContext || window.webkitAudioContext; const mixAc = new AC(); const dest = mixAc.createMediaStreamDestination();
+  if (mic?.getAudioTracks()[0]) mixAc.createMediaStreamSource(new MediaStream(mic.getAudioTracks())).connect(dest);
+  if (scr.getAudioTracks()[0]) { const sg = mixAc.createGain(); sg.gain.value = 0.8; mixAc.createMediaStreamSource(new MediaStream(scr.getAudioTracks())).connect(sg); sg.connect(dest); }
+  const fps = 30; const vt = cv.captureStream(fps).getVideoTracks()[0];
+  R.screen = { scr, mic, cam, sv, mixAc, raf: 0 }; draw();
+  scr.getVideoTracks()[0].onended = () => { if (R && R.state !== "idle") finish(); };
+  R.stream = new MediaStream([vt, ...dest.stream.getAudioTracks()]);
+  return true;
+}
+function screenIdle() { const err = $("#rec-err", R.root); err.hidden = false; err.textContent = "🖥 Screen recording: ⏺ दबाएँ → कौन-सी screen / window / tab record करनी है चुनें → “Share”. Tab की आवाज़ भी चाहिए तो “Share tab audio” चालू करें।"; }
+function stopScreen() { const s = R?.screen; if (!s) return; cancelAnimationFrame(s.raf); [s.scr, s.mic].forEach((m) => m?.getTracks().forEach((t) => t.stop())); s.mixAc?.close().catch(() => {}); R.screen = null; }
 async function start() {
   stop();
   const err = $("#rec-err", R.root); err.hidden = true;
+  if (R.src !== "camera") {
+    if (!(await startScreen())) return;
+    const v = $("#rec-pv", R.root); v.srcObject = R.stream; v.style.transform = "";
+    const st = R.stream.getVideoTracks()[0].getSettings(); $("#rec-q", R.root).textContent = `${st.width || ""}×${st.height || ""} · screen`;
+    $("#rec-info", R.root).textContent = R.src === "both" ? "screen + camera" : "screen";
+    return startLevels();
+  }
   if (!navigator.mediaDevices?.getUserMedia) { err.hidden = false; err.textContent = "camera सिर्फ़ HTTPS (या localhost) पर चलता है — Cloudflare Tunnel वाला पता खोलें।"; return; }
   const [w, h] = R.res === "auto" ? [3840, 2160] : R.res.split("x").map(Number);
   const video = { width: { ideal: w }, height: { ideal: h }, frameRate: R.fps === "auto" ? { ideal: 60 } : { ideal: +R.fps } };
@@ -132,6 +178,9 @@ async function start() {
   $("#rec-info", R.root).textContent = tr.label || "";
   const caps = tr.getCapabilities ? tr.getCapabilities() : null;
   if (caps) $("#s-caps", R.root).textContent = `यह camera दे सकता है: ${caps.width?.max || "?"}×${caps.height?.max || "?"} तक, ${caps.frameRate?.max || "?"} fps तक${caps.facingMode ? " · " + caps.facingMode.join("/") : ""}`;
+  return startLevels();
+}
+async function startLevels() {
   // ---- sound: mic → our own level control → limiter → what gets recorded
   // Phones give a very quiet raw mic once the browser's "call" processing is off (we keep it off: it narrows and
   // pumps the voice), and a teleprompter take is spoken from a tripod's distance. So the level is set here, before
@@ -166,7 +215,7 @@ async function start() {
   } catch (e) { R.boosted = null; }
   await listDevices();
 }
-function stop() { if (R?.stream) { R.stream.getTracks().forEach((t) => t.stop()); R.stream = null; } if (R?.ac) { R.ac.close().catch(() => {}); R.ac = null; } }
+function stop() { stopScreen(); if (R?.stream) { R.stream.getTracks().forEach((t) => t.stop()); R.stream = null; } if (R?.ac) { R.ac.close().catch(() => {}); R.ac = null; } }
 async function listDevices() {
   const ds = await navigator.mediaDevices.enumerateDevices().catch(() => []);
   R.devices.cams = ds.filter((d) => d.kind === "videoinput"); R.devices.mics = ds.filter((d) => d.kind === "audioinput");
@@ -183,7 +232,12 @@ function bind() {
   $("#rec-tp-btn", R.root).onclick = () => { const p = $("#rec-tp", R.root); p.hidden = !p.hidden; $("#rec-settings", R.root).hidden = true; $("#tp", R.root).style.display = ""; };
   $("#s-apply", R.root).onclick = () => { R.camId = $("#s-cam", R.root).value; R.micId = $("#s-mic", R.root).value; R.res = $("#s-res", R.root).value; R.fps = $("#s-fps", R.root).value; R.mirror = $("#s-mirror", R.root).checked; R.language = $("#s-lang", R.root).value; savePrefs(); start(); $("#rec-settings", R.root).hidden = true; };
   $("#rec-flip", R.root).onclick = () => { R.facing = R.facing === "user" ? "environment" : "user"; R.camId = ""; savePrefs(); start(); };
-  $("#rec-main", R.root).onclick = () => (R.state === "idle" ? countdown() : finish());
+  $("#rec-main", R.root).onclick = async () => { if (R.state !== "idle") return finish(); if (R.src !== "camera" && !R.stream) { await start(); if (!R.stream) return; } countdown(); };
+  $("#rec-src", R.root).onclick = (e) => { const b = e.target.closest("button[data-src]"); if (!b || R.state !== "idle" || b.dataset.src === R.src) return;
+    R.src = b.dataset.src; savePrefs(); $$("#rec-src button", R.root).forEach((x) => x.classList.toggle("on", x === b));
+    $("#rec-flip", R.root).style.visibility = R.src === "camera" ? "" : "hidden";
+    if (R.src === "camera") start(); else { stop(); start(); } };
+  $("#rec-flip", R.root).style.visibility = R.src === "camera" ? "" : "hidden";
   $("#rec-pause", R.root).onclick = () => { if (!R.rec) return; if (R.rec.state === "recording") { R.rec.pause(); R.state = "paused"; $("#rec-pause", R.root).textContent = "▶"; } else { R.rec.resume(); R.state = "rec"; $("#rec-pause", R.root).textContent = "⏸"; } };
   // teleprompter
   const tp = $("#tp", R.root), bar = $("#tp-bar", R.root), txt = $("#tp-text", R.root);

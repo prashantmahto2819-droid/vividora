@@ -668,11 +668,12 @@ def after_job(c, job: dict, result: dict) -> None:
             dst = storage.ensure_parent(rel)
             shutil.move(str(src), str(dst))
             base = (src_item.get("name") or "file").rsplit(".", 1)[0][:90]
-            name = f"{base} (TRELLIS 3D)" if three else f"{base} — lip-sync"
+            ext_op = result.get("op") == "extend"
+            name = f"{base} (TRELLIS 3D)" if three else (f"{base} — AI extend" if ext_op else f"{base} — lip-sync")
             db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": lib_kind, "name": name[:120], "path": rel,
                                      "size": dst.stat().st_size, "mime": "model/gltf-binary" if three else "video/mp4",
                                      "meta": {} if three else _probe_meta(dst, "broll"), "created_by": pl.get("user_id"), "created_at": db.now(),
-                                     "tags": "3d,glb,trellis" if three else "lipsync,latentsync", "source": "cloudai",
+                                     "tags": "3d,glb,trellis" if three else ("ai-extend,wan" if ext_op else "lipsync,latentsync"), "source": "cloudai",
                                      "license": src_item.get("license") or "own", "scope": src_item.get("scope") or "ws"})
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return

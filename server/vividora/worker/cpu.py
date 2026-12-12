@@ -513,6 +513,11 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
                 out = cloudgpu.lipsync(v, a, tmp / "ls", on_progress=prog)
                 up = client.upload(job["id"], out, "cloudai", "lipsync")
                 return {"op": "lipsync", "files": [{"kind": "cloudai", "path": up["path"], "mime": "video/mp4"}]}
+            if pl.get("op") == "extend":
+                v = client.download_library(pl["library_id"], tmp / "src" / ("v" + (pl.get("ext") or ".mp4")))
+                out = cloudgpu.extend(v, pl.get("prompt") or "", tmp / "ext", join=pl.get("join", True), on_progress=prog)
+                up = client.upload(job["id"], out, "cloudai", "extended")
+                return {"op": "extend", "files": [{"kind": "cloudai", "path": up["path"], "mime": "video/mp4"}]}
             img = client.download_library(pl["library_id"], tmp / "src" / ("i" + (pl.get("ext") or ".png")))
             out = cloudgpu.image_to_3d(img, tmp / "t3d", resolution=int(pl.get("resolution") or 1024), on_progress=prog)
             up = client.upload(job["id"], out, "cloudai", "model")

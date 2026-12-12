@@ -92,9 +92,14 @@ function formHtml() {
     : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">IndicTrans2 (हिंदी↔English अनुवाद, इसी server पर मुफ़्त) अभी install नहीं है। Server की <code>.env</code> में <b>WITH_INDICTRANS=1</b> लिखकर update करें (image ~2–3 GB बड़ी होगी)। Dubbing में Gemini key न हो तो यही इस्तेमाल होगा।</div>`);
   const cl = st.cloud || {};
   return tabs + `${cl.ready ? "" : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">fal.ai key नहीं है — <a href="#/api">API & Keys</a> में <b>FAL_KEY</b> डालें। ये models GPU पर चलते हैं (इस server में GPU नहीं), हर बार थोड़ा पैसा लगता है।</div>`}
-    <div class="sec"><h4>${chips("gop", [["lipsync", "👄 Lip-sync (LatentSync)"], ["image3d", "🧊 Image → 3D (TRELLIS.2)"]])}</h4>
+    <div class="sec"><h4>${chips("gop", [["lipsync", "👄 Lip-sync (LatentSync)"], ["extend", "⏩ AI Extend (Wan 2.2)"], ["image3d", "🧊 Image → 3D (TRELLIS.2)"]])}</h4>
     ${s.gop === "lipsync" ? `<p class="hint" style="margin-top:0">चेहरे वाला video + नई आवाज़ → होंठ नई आवाज़ से मिलते हैं (dubbing असली लगे)। ~$${cl.lipsync_usd ?? 0.2} प्रति clip (40 s तक)।</p>
       <h4>Video</h4>${pick(videos.filter((x) => x.kind === "broll"), "video_id", "Library में video नहीं")}<h4 style="margin-top:.6rem">नई आवाज़</h4>${pick(audios, "audio_id", "Library में आवाज़ नहीं — Voice Studio से बनाएँ")}`
+    : s.gop === "extend" ? `<p class="hint" style="margin-top:0">Clip जल्दी ख़त्म हो रहा है? उसका आख़िरी frame लेकर AI वही shot ~5 सेकंड और आगे चला देता है (Premiere के “Generative Extend” जैसा) — B-roll या transition के लिए जगह बन जाती है। ~$${cl.extend_usd ?? 0.2} प्रति बार।</p>
+      <h4>Video</h4>${pick(videos.filter((x) => x.kind === "broll"), "video_id", "Library में video नहीं")}
+      <h4 style="margin-top:.6rem">आगे क्या हो? <span class="small muted">(ख़ाली छोड़ें = वही scene धीरे-धीरे चलता रहे)</span></h4>
+      <input id="ait-extp" value="${esc(s.extPrompt || "")}" placeholder="जैसे: camera slowly pushes in, leaves move in the wind" style="width:100%">
+      <label class="chk small" style="margin-top:.4rem"><input type="checkbox" id="ait-extjoin" ${s.extJoin !== false ? "checked" : ""}> पूरे clip के साथ जोड़कर दो (नहीं तो सिर्फ़ नया हिस्सा)</label>`
     : `<p class="hint" style="margin-top:0">एक photo से textured 3D model (.glb) — TripoSR से कहीं बेहतर। फिर Blender 3D या 3D Studio में इस्तेमाल करें। ~$${cl.image3d_usd ?? 0.25} प्रति model।</p>${pick(photos, "photo_id", "Library में photo नहीं")}`}</div>
     <div class="row"><button class="btn primary" id="ait-go" ${cl.ready ? "" : "disabled"}>▶ चलाओ</button></div>`;
 }
@@ -245,7 +250,7 @@ function chartRead() {
 function jobsHtml() {
   const jobs = A.st.jobs || [];
   if (!jobs.length) return `<p class="hint">यहाँ आपके AI काम दिखेंगे। नतीजा Library में नए item की तरह आता है — original वैसा ही रहता है।</p>`;
-  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", lipsync: "👄 Lip-sync", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
+  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", lipsync: "👄 Lip-sync", extend: "⏩ Extend", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
   return jobs.map((j) => {
     const run = j.status === "queued" || j.status === "running";
     const res = (j.items || []).map((it) => it.kind === "image" ? `<a href="${it.url}" target="_blank"><img src="${it.url}" alt=""></a>` : it.kind === "3d_model" ? `<a class="btn small" href="#/blender3d">🧊 ${esc(it.name)}</a>` : `<video src="${it.url}" controls muted playsinline preload="metadata"></video>`).join("");
@@ -325,6 +330,8 @@ function bind() {
     } catch (e) { ctx.toast(e.message); }
   };
   const ti = $("#tr-in", r); if (ti) ti.oninput = () => { s.trIn = ti.value; };
+  const ep = $("#ait-extp", r); if (ep) ep.oninput = () => { s.extPrompt = ep.value; };
+  const ej = $("#ait-extjoin", r); if (ej) ej.onchange = () => { s.extJoin = ej.checked; };
   const tg = $("#tr-go", r);
   if (tg) tg.onclick = async () => {
     if (!String(s.trIn || "").trim()) return ctx.toast("पहले text लिखें");
@@ -364,6 +371,9 @@ function bind() {
     } else if (s.gop === "lipsync") {
       if (!s.video_id || !s.audio_id) return ctx.toast("video और आवाज़ दोनों चुनें");
       path = "/aitools/lipsync"; body = { library_id: s.video_id, audio_id: s.audio_id };
+    } else if (s.gop === "extend") {
+      if (!s.video_id) return ctx.toast("video चुनें");
+      path = "/aitools/extend"; body = { library_id: s.video_id, prompt: s.extPrompt || "", join: s.extJoin !== false };
     } else {
       if (!s.photo_id) return ctx.toast("photo चुनें");
       path = "/aitools/image3d"; body = { library_id: s.photo_id };
