@@ -701,9 +701,11 @@ function bindNew() {
   const reelFetch = () => { const u = $("#mo-reel").value.trim(); if (!u) return Promise.resolve(null); if (reelSong && reelSong.url === u) return Promise.resolve(reelSong.item); if (reelBusy) return reelBusy;
     const st = $("#mo-reel-st"), b = $("#mo-reel-go"); b.disabled = true; st.innerHTML = "⏳ link से audio निकाल रहा हूँ… (10–60 सेकंड)";
     reelBusy = api("POST", "/library/from-link", { url: u, channel_id: S.channel }).then((it) => { reelSong = { url: u, item: it };
-      st.innerHTML = `✓ <b>${esc(it.name)}</b> · ${it.meta?.duration ? fmtDur(it.meta.duration) : ""} — यही गाना लगेगा (Library में भी रख दिया)`;
+      st.innerHTML = `✓ <b>${esc(it.name)}</b> · ${it.meta?.duration ? fmtDur(it.meta.duration) : ""} — यही गाना video में बजेगा (Library में भी रख दिया)।
+        <span class="muted">Instagram पर copyright से बचना हो तो नीचे “🔇 Silent export” चुनें और गाना app में लगाएँ।</span>`;
       moSong = null; $("#mo-songname").textContent = ""; $("#mo-libsong").value = "";
-      const sil = $("#mo-silent"); if (!sil.checked) { sil.checked = true; sil.onchange({ target: sil }); } if (!$("#mo-link").value) $("#mo-link").value = u;
+      // the song plays in the video (Silent export stays the creator's own choice); keep the link for the "किस सेकंड से" helper
+      if (!$("#mo-link").value) $("#mo-link").value = u;
       return it; }).catch((e) => { st.innerHTML = `<span style="color:var(--red,#e5534b)">${esc(e.message)}</span>`; throw e; }).finally(() => { reelBusy = null; b.disabled = false; });
     return reelBusy; };
   $("#mo-reel-go").onclick = () => reelFetch().catch(() => {});
