@@ -30,6 +30,7 @@ PRICES: dict[str, tuple[str, float, str, str]] = {
     "stems_fal": ("PRICE_STEMS_FAL_SEC", 0.0007, "audio-second", "आवाज़/music अलग (fal.ai Demucs)"),
     "lipsync": ("PRICE_LIPSYNC", 0.20, "clip ≤40 s", "होंठ मिलाना / lip-sync (fal.ai LatentSync)"),
     "image3d_cloud": ("PRICE_TRELLIS", 0.25, "model", "Image → 3D (fal.ai TRELLIS.2)"),
+    "sam3": ("PRICE_SAM3", 0.005, "16 frames", "Object cutout (fal.ai SAM 3)"),
 }
 
 

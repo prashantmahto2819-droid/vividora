@@ -60,6 +60,18 @@ class Fal(BaseHTTPRequestHandler):
             return self._send({"status": "COMPLETED"})
         if self.path.startswith("/r/"):
             m = self.path[3:]
+            if "sam-3/video-rle" in m:
+                import numpy as np
+                mk = np.zeros((240, 320), bool)
+                mk[60:180, 100:220] = True
+                flat = mk.T.reshape(-1).astype(int)
+                edges = np.flatnonzero(np.diff(np.r_[0, flat, 0]))
+                cnts, prev = [], 0
+                for e in edges:
+                    cnts.append(int(e - prev))
+                    prev = e
+                cnts.append(int(len(flat) - prev))
+                return self._send({"rle": [{"size": [240, 320], "counts": cnts}] * 40})
             if "latentsync" in m or "/wan/" in m:
                 return self._send({"video": {"url": f"{base}/f/out.mp4"}})
             return self._send({"model_glb": {"url": f"{base}/f/model.glb"}})
@@ -161,6 +173,7 @@ def main() -> None:
             "lipsync": api("POST", "/aitools/lipsync", {"library_id": clip["id"], "audio_id": voice["id"]}, expect=201)["job"],
             "image3d": api("POST", "/aitools/image3d", {"library_id": photo["id"]}, expect=201)["job"],
             "extend": api("POST", "/aitools/extend", {"library_id": clip["id"], "prompt": "camera pushes in"}, expect=201)["job"],
+            "sam3": api("POST", "/aitools/sam3", {"library_id": clip["id"], "prompt": "box", "seconds": 2}, expect=201)["job"],
             "gif": api("POST", "/aitools/video", {"library_id": clip["id"], "op": "gif", "gif_start": 0.5, "gif_seconds": 1.5, "gif_width": 320, "gif_fps": 10}, expect=201)["job"],
             "audiogram": api("POST", "/aitools/audiogram", {"library_id": voice["id"], "image_id": photo["id"], "title": "मेरा Podcast | Ep 1",
                                                             "subtitle": "प्रशांत", "size": "1:1", "style": "bars", "seconds": 2}, expect=201)["job"],
@@ -225,7 +238,9 @@ def main() -> None:
                                             str(path_of(b2))], capture_output=True, text=True).stdout)["streams"][0]
             assert pr["codec_name"] == "vp9" and (pr["width"], pr["height"]) == (480, 854) and b2["meta"]["alpha"] and b2["name"].startswith("📊"), (pr, b2)
         models = {m for m, _ in Fal.seen}
-        assert models == {"fal-ai/latentsync", "fal-ai/trellis-2", "fal-ai/wan/v2.2-a14b/image-to-video"}, models
+        assert models == {"fal-ai/latentsync", "fal-ai/trellis-2", "fal-ai/wan/v2.2-a14b/image-to-video", "fal-ai/sam-3/video-rle"}, models
+        sj = done["sam3"]
+        assert sj["engine"].startswith("rle") and sj["items"][0]["meta"]["alpha"] and sj["items"][0]["name"].startswith("✂ box"), sj
         wb = next(b for m, b in Fal.seen if "/wan/" in m)
         assert wb["image_url"].startswith("data:image/png;base64,") and wb["prompt"] == "camera pushes in"
         gi = done["gif"]["items"][0]

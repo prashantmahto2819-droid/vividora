@@ -513,6 +513,15 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
                 out = cloudgpu.lipsync(v, a, tmp / "ls", on_progress=prog)
                 up = client.upload(job["id"], out, "cloudai", "lipsync")
                 return {"op": "lipsync", "files": [{"kind": "cloudai", "path": up["path"], "mime": "video/mp4"}]}
+            if pl.get("op") == "sam3":
+                from ..engine import sam3
+                v = client.download_library(pl["library_id"], tmp / "src" / ("v" + (pl.get("ext") or ".mp4")))
+                r = sam3.cutout(v, tmp / "sam3", prompt=pl.get("prompt") or "", boxes=pl.get("boxes") or None, threshold=float(pl.get("threshold") or 0.4),
+                                start=float(pl.get("start") or 0), seconds=float(pl["seconds"]) if pl.get("seconds") else None, bg=pl.get("bg") or None,
+                                on_progress=prog)
+                up = client.upload(job["id"], r["file"], "cloudai", "sam3")
+                return {"op": "sam3", "engine": r["engine"], "note": r["note"], "frames": r["frames"], "coverage": r["coverage"], "usd": r["usd"],
+                        "alpha": r["alpha"], "files": [{"kind": "cloudai", "path": up["path"], "mime": "video/webm" if r["alpha"] else "video/mp4"}]}
             if pl.get("op") == "extend":
                 v = client.download_library(pl["library_id"], tmp / "src" / ("v" + (pl.get("ext") or ".mp4")))
                 out = cloudgpu.extend(v, pl.get("prompt") or "", tmp / "ext", join=pl.get("join", True), on_progress=prog)

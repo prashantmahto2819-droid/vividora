@@ -82,7 +82,8 @@ async def state(request: Request, user: dict):
     return ok({"photo": {"models": photoai.status(), "labels": photoai.LABELS},
                "video": enhance.status(), "ops": enhance.OPS,
                "cloud": {"ready": cloudgpu.ready(), "lipsync_usd": meter.price("lipsync"), "image3d_usd": meter.price("image3d_cloud"),
-                         "extend_usd": round((meter.price("ai_video") or 0.04) * 5, 2)},
+                         "extend_usd": round((meter.price("ai_video") or 0.04) * 5, 2),
+                         "sam3_usd_30s": round(meter.price("sam3") * (30 * 24 / 16), 2)},
                "audiogram": {"sizes": list(__import__("vividora.engine.audiogram", fromlist=["x"]).SIZES),
                              "styles": __import__("vividora.engine.audiogram", fromlist=["x"]).STYLES},
                "translate": {"indictrans": __import__("vividora.engine.indictrans", fromlist=["x"]).available()},
@@ -193,6 +194,28 @@ async def extend(request: Request, user: dict):
     v = _item(user, b.get("library_id"), ("broll",), "कोई video चुनें")
     return _queue(user, "cloudai", {"op": "extend", "library_id": v["id"], "ext": _ext(v), "prompt": str(b.get("prompt") or "")[:400],
                                     "join": b.get("join", True) is not False})
+
+
+@require("editor")
+async def sam3(request: Request, user: dict):
+    """SAM 3: name an object ("person", "red car") → that object alone, as a transparent overlay clip."""
+    rate_limit(request, "aitools_gpu", 10)
+    if not cloudgpu.ready():
+        raise ApiError(422, "fal.ai key नहीं है — API & Keys में डालें")
+    b = await body(request)
+    v = _item(user, b.get("library_id"), ("broll",), "कोई video चुनें")
+    prompt = str(b.get("prompt") or "").strip()[:200]
+    if not prompt:
+        raise ApiError(422, "क्या काटना है लिखें — जैसे: person, car, dog (English में बेहतर)")
+    try:
+        thr = max(0.05, min(0.95, float(b.get("threshold") or 0.4)))
+        start = max(0.0, float(b.get("start") or 0))
+        secs = max(1.0, min(30.0, float(b.get("seconds") or 30)))
+    except (TypeError, ValueError):
+        raise ApiError(422, "settings सही नहीं") from None
+    bg = b.get("bg") if isinstance(b.get("bg"), str) and len(b["bg"]) == 7 and b["bg"].startswith("#") else None
+    return _queue(user, "cloudai", {"op": "sam3", "library_id": v["id"], "ext": _ext(v), "prompt": prompt, "threshold": thr,
+                                    "start": start, "seconds": secs, "bg": bg})
 
 
 @require("editor")
@@ -327,6 +350,7 @@ routes = [
     Route("/aitools/scenes", scenes, methods=["POST"]),
     Route("/aitools/lipsync", lipsync, methods=["POST"]),
     Route("/aitools/extend", extend, methods=["POST"]),
+    Route("/aitools/sam3", sam3, methods=["POST"]),
     Route("/aitools/audiogram", audiogram, methods=["POST"]),
     Route("/aitools/image3d", image3d, methods=["POST"]),
     Route("/aitools/jobs/{job_id}", job_state),

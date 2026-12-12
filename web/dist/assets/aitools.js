@@ -106,9 +106,16 @@ function formHtml() {
     : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">IndicTrans2 (हिंदी↔English अनुवाद, इसी server पर मुफ़्त) अभी install नहीं है। Server की <code>.env</code> में <b>WITH_INDICTRANS=1</b> लिखकर update करें (image ~2–3 GB बड़ी होगी)। Dubbing में Gemini key न हो तो यही इस्तेमाल होगा।</div>`);
   const cl = st.cloud || {};
   return tabs + `${cl.ready ? "" : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">fal.ai key नहीं है — <a href="#/api">API & Keys</a> में <b>FAL_KEY</b> डालें। ये models GPU पर चलते हैं (इस server में GPU नहीं), हर बार थोड़ा पैसा लगता है।</div>`}
-    <div class="sec"><h4>${chips("gop", [["lipsync", "👄 Lip-sync (LatentSync)"], ["extend", "⏩ AI Extend (Wan 2.2)"], ["image3d", "🧊 Image → 3D (TRELLIS.2)"]])}</h4>
+    <div class="sec"><h4>${chips("gop", [["sam3", "🎯 Object cutout (SAM 3)"], ["lipsync", "👄 Lip-sync (LatentSync)"], ["extend", "⏩ AI Extend (Wan 2.2)"], ["image3d", "🧊 Image → 3D (TRELLIS.2)"]])}</h4>
     ${s.gop === "lipsync" ? `<p class="hint" style="margin-top:0">चेहरे वाला video + नई आवाज़ → होंठ नई आवाज़ से मिलते हैं (dubbing असली लगे)। ~$${cl.lipsync_usd ?? 0.2} प्रति clip (40 s तक)।</p>
       <h4>Video</h4>${pick(videos.filter((x) => x.kind === "broll"), "video_id", "Library में video नहीं")}<h4 style="margin-top:.6rem">नई आवाज़</h4>${pick(audios, "audio_id", "Library में आवाज़ नहीं — Voice Studio से बनाएँ")}`
+    : s.gop === "sam3" ? `<p class="hint" style="margin-top:0">Video में जो चीज़ चाहिए उसका नाम लिखें — SAM 3 (Meta) हर frame में उसे ढूँढकर बाकी सब हटा देता है। नतीजा पारदर्शी clip — editor में किसी भी video के ऊपर रखें (आदमी / गाड़ी / product अलग)। Green screen की ज़रूरत नहीं। ~$${cl.sam3_usd_30s ?? 0.23} प्रति 30 s।</p>
+      <h4>Video</h4>${pick(videos.filter((x) => x.kind === "broll"), "video_id", "Library में video नहीं")}
+      <h4 style="margin-top:.6rem">क्या काटना है? <span class="small muted">(English में बेहतर; कई हों तो comma)</span></h4>
+      <input id="ait-samp" value="${esc(s.samPrompt || "")}" placeholder="जैसे: person   ·   red car   ·   dog, ball   ·   coffee cup" style="width:100%">
+      <div class="row" style="margin-top:.5rem;gap:.8rem;flex-wrap:wrap"><label class="small">कहाँ से (s) <input type="number" id="ait-samst" min="0" step="1" value="${s.samStart}" style="width:5em"></label><label class="small">कितना (s, 30 तक) <input type="number" id="ait-samd" min="1" max="30" step="1" value="${s.samDur}" style="width:5em"></label>
+        <label class="small">पकड़ <select id="ait-samthr"><option value="0.25" ${s.samThr == 0.25 ? "selected" : ""}>ढीली (ज़्यादा मिले)</option><option value="0.4" ${s.samThr == 0.4 ? "selected" : ""}>सामान्य</option><option value="0.6" ${s.samThr == 0.6 ? "selected" : ""}>सख़्त</option></select></label></div>
+      <label class="chk small" style="margin-top:.4rem"><input type="checkbox" id="ait-sambgon" ${s.samBgOn ? "checked" : ""}> पारदर्शी नहीं — पीछे रंग ${s.samBgOn ? `<input type="color" id="ait-sambg" value="${s.samBg}">` : ""}</label>`
     : s.gop === "extend" ? `<p class="hint" style="margin-top:0">Clip जल्दी ख़त्म हो रहा है? उसका आख़िरी frame लेकर AI वही shot ~5 सेकंड और आगे चला देता है (Premiere के “Generative Extend” जैसा) — B-roll या transition के लिए जगह बन जाती है। ~$${cl.extend_usd ?? 0.2} प्रति बार।</p>
       <h4>Video</h4>${pick(videos.filter((x) => x.kind === "broll"), "video_id", "Library में video नहीं")}
       <h4 style="margin-top:.6rem">आगे क्या हो? <span class="small muted">(ख़ाली छोड़ें = वही scene धीरे-धीरे चलता रहे)</span></h4>
@@ -264,7 +271,7 @@ function chartRead() {
 function jobsHtml() {
   const jobs = A.st.jobs || [];
   if (!jobs.length) return `<p class="hint">यहाँ आपके AI काम दिखेंगे। नतीजा Library में नए item की तरह आता है — original वैसा ही रहता है।</p>`;
-  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", audiogram: "🎧 Audiogram", gif: "🎞 GIF", lipsync: "👄 Lip-sync", extend: "⏩ Extend", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
+  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", audiogram: "🎧 Audiogram", gif: "🎞 GIF", sam3: "🎯 SAM 3", lipsync: "👄 Lip-sync", extend: "⏩ Extend", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
   return jobs.map((j) => {
     const run = j.status === "queued" || j.status === "running";
     const res = (j.items || []).map((it) => it.kind === "image" ? `<a href="${it.url}" target="_blank"><img src="${it.url}" alt=""></a>` : it.kind === "3d_model" ? `<a class="btn small" href="#/blender3d">🧊 ${esc(it.name)}</a>` : `<video src="${it.url}" controls muted playsinline preload="metadata"></video>`).join("");
@@ -347,6 +354,8 @@ function bind() {
   const bindIn = (sel, key, ev = "oninput", get = (el) => el.value) => { const el = $(sel, r); if (el) el[ev] = () => { s[key] = get(el); }; };
   bindIn("#ait-gs", "gifStart"); bindIn("#ait-gd", "gifDur"); bindIn("#ait-agt", "agTitle"); bindIn("#ait-ags", "agSub"); bindIn("#ait-agc", "agColor"); bindIn("#ait-agbg", "agBg");
   bindIn("#ait-agst", "agStart"); bindIn("#ait-agd", "agDur"); bindIn("#ait-agcap", "agCap", "onchange", (el) => el.checked);
+  bindIn("#ait-samp", "samPrompt"); bindIn("#ait-samst", "samStart"); bindIn("#ait-samd", "samDur"); bindIn("#ait-samthr", "samThr", "onchange"); bindIn("#ait-sambg", "samBg");
+  const sbo = $("#ait-sambgon", r); if (sbo) sbo.onchange = () => { s.samBgOn = sbo.checked; draw(); };
   const ni = $("#ait-agnoimg", r); if (ni) ni.onclick = () => { s.agImg = ""; draw(); };
   const ep = $("#ait-extp", r); if (ep) ep.oninput = () => { s.extPrompt = ep.value; };
   const ej = $("#ait-extjoin", r); if (ej) ej.onchange = () => { s.extJoin = ej.checked; };
@@ -392,6 +401,10 @@ function bind() {
     } else if (s.gop === "lipsync") {
       if (!s.video_id || !s.audio_id) return ctx.toast("video और आवाज़ दोनों चुनें");
       path = "/aitools/lipsync"; body = { library_id: s.video_id, audio_id: s.audio_id };
+    } else if (s.gop === "sam3") {
+      if (!s.video_id) return ctx.toast("video चुनें");
+      if (!(s.samPrompt || "").trim()) return ctx.toast("क्या काटना है लिखें — जैसे: person");
+      path = "/aitools/sam3"; body = { library_id: s.video_id, prompt: s.samPrompt, start: +s.samStart || 0, seconds: +s.samDur || 30, threshold: +s.samThr, bg: s.samBgOn ? s.samBg : null };
     } else if (s.gop === "extend") {
       if (!s.video_id) return ctx.toast("video चुनें");
       path = "/aitools/extend"; body = { library_id: s.video_id, prompt: s.extPrompt || "", join: s.extJoin !== false };
@@ -422,7 +435,7 @@ function poll() {
 
 export async function mount(root, ctx) {
   css();
-  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", gifStart: 0, gifDur: 4, gifW: 480, gifFps: 12, agImg: "", agTitle: "", agSub: "", agSize: "9:16", agStyle: "bars", agColor: "#f5b83d", agBg: "#101418", agStart: 0, agDur: "", agCap: false, split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
+  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", samPrompt: "", samStart: 0, samDur: 15, samThr: 0.4, samBgOn: false, samBg: "#00b140", gifStart: 0, gifDur: 4, gifW: 480, gifFps: 12, agImg: "", agTitle: "", agSub: "", agSize: "9:16", agStyle: "bars", agColor: "#f5b83d", agBg: "#101418", agStart: 0, agDur: "", agCap: false, split: true, gop: "sam3", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
     trDir: "en-hi", trIn: "", trOut: "", chT: "BarChart", chTheme: "dark", chSize: "16:9", chDur: 6, ch: { template: "BarChart", theme: "dark", size: "16:9", duration: 6, accent: "#f5a524", font: "Mukta", sort: false } } };
   chartFill("BarChart");
   root.innerHTML = `<p class="hint">लोड हो रहा है…</p>`;

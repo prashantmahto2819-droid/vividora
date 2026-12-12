@@ -16,6 +16,7 @@ Menu → Design · आवाज़ · 3D → **AI Tools** (`#/aitools`). Library
 | ✨ Lottie | Animated stickers / buttons / नाम पट्टी → पारदर्शी video (webm); text (हिंदी भी), font, रंग, size, कितनी बार, speed बदलें | lottie-web (MIT) + हमारा अपना 14 animations का pack; अपनी .json / .lottie भी upload | CPU |
 | 📊 Charts | Animated bar / line chart, बड़ी संख्या (counter), timeline, A vs B, donut, steps — हिंदी/English, भारतीय गिनती (1,00,000), 16:9 / 9:16 / 1:1, dark / light / पारदर्शी | Manim Community (MIT) | CPU |
 | 🔤 अनुवाद | हिंदी ↔ English (dubbing में भी, जब Gemini key न हो या `TRANSLATE_ENGINE=indictrans`) | IndicTrans2 (AI4Bharat, MIT) — optional: `.env` में `WITH_INDICTRANS=1` | CPU |
+| ☁ GPU | 🎯 Object cutout — नाम लिखो ("person", "red car", "dog, ball") → बस वही चीज़, पारदर्शी clip (green screen नहीं चाहिए) | SAM 3 (Meta) on fal.ai, $0.005 / 16 frames (30 s ≈ $0.23) | rented GPU |
 | ☁ GPU | 👄 Lip-sync — होंठ नई आवाज़ से मिलें (dubbing) | LatentSync (Apache-2.0) on fal.ai, ~$0.20 / clip (40 s तक) | rented GPU |
 | ☁ GPU | ⏩ AI Extend — clip जल्दी ख़त्म हो रहा हो तो वही shot ~5 s और (Premiere के "Generative Extend" जैसा) | आख़िरी frame → Wan 2.2 image-to-video on fal.ai, ~$0.20 | rented GPU |
 | ☁ GPU | 🧊 Image → 3D (.glb) | TRELLIS.2 (Microsoft) on fal.ai | rented GPU |
