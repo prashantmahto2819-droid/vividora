@@ -43,6 +43,20 @@ Copy-Item ..\server\vividora\worker\transcribe.py lib\vividora_transcribe.py -Fo
 Copy-Item ..\server\vividora\engine\wordfix.py lib\vividora_wordfix.py -Force
 # AI voice-over / dubbing engine (packages: requirements-tts.txt, see README)
 Copy-Item ..\server\vividora\engine\tts.py lib\vividora_tts.py -Force
+# Video HD / smooth / slow-mo on ANY Vulkan GPU (AMD RX 580 too): Real-ESRGAN + RIFE ncnn builds
+Copy-Item ..\server\vividora\engine\enhance.py lib\vividora_enhance.py -Force
+if (-not (Test-Path "tools\realesrgan")) {
+    New-Item -ItemType Directory -Force -Path tools | Out-Null
+    Write-Host "Downloading Real-ESRGAN (ncnn-vulkan)..."
+    Invoke-WebRequest -Uri "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip" -OutFile tools\esr.zip
+    Expand-Archive tools\esr.zip -DestinationPath tools\realesrgan -Force; Remove-Item tools\esr.zip
+}
+if (-not (Test-Path "tools\rife")) {
+    Write-Host "Downloading RIFE (ncnn-vulkan, ~400 MB)..."
+    Invoke-WebRequest -Uri "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip" -OutFile tools\rife.zip
+    Expand-Archive tools\rife.zip -DestinationPath tools -Force; Remove-Item tools\rife.zip
+    Rename-Item tools\rife-ncnn-vulkan-20221029-windows rife
+}
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
     Write-Host "ffmpeg not found - AI voice-over (dub) jobs need it: winget install Gyan.FFmpeg" -ForegroundColor Yellow
 }

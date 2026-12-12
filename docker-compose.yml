@@ -10,6 +10,7 @@ services:
         WITH_OPENCLIP: ${WITH_OPENCLIP:-0}      # 1 = also install OpenCLIP (match clips by looking, on this server) — docs/openclip.md
         WITH_STEMS: ${WITH_STEMS:-0}            # 1 = also install Demucs (आवाज़ और music अलग, on this server, +2 GB) — docs/stems.md
         WITH_BLENDER: ${WITH_BLENDER:-1}        # 0 = skip Blender (🧊 Blender 3D renders, ~1 GB) — docs/blender.md
+        WITH_ENHANCE: ${WITH_ENHANCE:-1}        # 0 = skip Real-ESRGAN / RIFE (🪄 AI Tools video HD / slow-mo) — docs/ai-tools.md
     image: vividora/server
     restart: always
     env_file: .env
@@ -53,11 +54,13 @@ services:
       WORKER_NAME: cpu@docker
       # transcribe on the VM's CPU (no NVIDIA GPU needed). Models: small / medium / large-v3
       TRANSCRIBE_LOCAL: ${TRANSCRIBE_LOCAL:-1}
+      # large-v3-turbo: ~5× faster on this CPU, Hindi a little less exact (docs/ai-tools.md)
       WHISPER_MODEL: ${WHISPER_MODEL:-large-v3}
       WHISPER_DEVICE: cpu
       WHISPER_COMPUTE: int8
       WHISPER_THREADS: ${WHISPER_THREADS:-12}
       WHISPER_CACHE: /models
+      MODELS_DIR: /models/vividora    # 🪄 AI Tools models (IS-Net / BiRefNet / LaMa) — downloaded once, kept in the volume
       # optional LLM for Shorts titles/hooks, scripts, planner (leave empty = offline heuristics)
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}

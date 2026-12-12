@@ -1,7 +1,7 @@
 """AI motion for a still picture (image → short video clip) through a hosted GPU API. Paid per clip — always opt-in per scene.
 
 Provider: fal.ai queue API (FAL_KEY). Any fal image-to-video model works without code changes:
-  AI_VIDEO_MODEL        model id (default fal-ai/ltx-video/image-to-video)
+  AI_VIDEO_MODEL        model id (default fal-ai/wan/v2.2-a14b/image-to-video — Wan 2.2, open weights; LTX: fal-ai/ltx-video/image-to-video)
   AI_VIDEO_IMAGE_FIELD  name of the image input (default image_url)
   AI_VIDEO_PROMPT_FIELD name of the prompt input (default prompt; empty = send none)
   AI_VIDEO_EXTRA_JSON   extra inputs as JSON, e.g. {"duration": "5", "resolution": "720p"}
@@ -21,6 +21,10 @@ import urllib.request
 from pathlib import Path
 
 MAX_BYTES = 80 * 1024 * 1024
+# Wan 2.2 (Alibaba, Apache-2.0 weights) — the strongest open image-to-video model; fal: $0.04/video-second at 480p.
+# The older default, LTX-Video, stays one setting away: AI_VIDEO_MODEL=fal-ai/ltx-video/image-to-video
+DEFAULT_MODEL = "fal-ai/wan/v2.2-a14b/image-to-video"
+WAN_DEFAULTS = {"resolution": "480p", "num_frames": 81, "frames_per_second": 16, "aspect_ratio": "auto", "enable_safety_checker": False}
 
 
 def provider() -> str | None:
@@ -101,13 +105,15 @@ def animate(image: Path, prompt: str, dest: Path, *, call=None, download=None, p
     meter.check("ai_video")
     call = call or _call
     base = os.getenv("FAL_QUEUE_BASE", "https://queue.fal.run")
-    model = os.getenv("AI_VIDEO_MODEL", "fal-ai/ltx-video/image-to-video").strip("/")
+    model = os.getenv("AI_VIDEO_MODEL", DEFAULT_MODEL).strip("/")
     mime = mimetypes.guess_type(image.name)[0] or "image/png"
     uri = f"data:{mime};base64,{base64.b64encode(image.read_bytes()).decode()}"
     body = {os.getenv("AI_VIDEO_IMAGE_FIELD", "image_url"): uri}
     pf = os.getenv("AI_VIDEO_PROMPT_FIELD", "prompt")
     if pf:
         body[pf] = prompt[:400]
+    if model.startswith("fal-ai/wan/") and not os.getenv("AI_VIDEO_EXTRA_JSON"):
+        body.update(WAN_DEFAULTS)  # 81 frames at 16 fps ≈ 5 s, 480p (cheapest) — AI_VIDEO_EXTRA_JSON overrides
     try:
         extra = json.loads(os.getenv("AI_VIDEO_EXTRA_JSON") or "{}")
         body.update(extra if isinstance(extra, dict) else {})

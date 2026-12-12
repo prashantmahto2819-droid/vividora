@@ -16,3 +16,5 @@ cryptography>=42
 # Kalakar fonts (engine/kalakar.py) and Blender 3D text outlines (engine/blender3d): font tables + HarfBuzz shaping
 fonttools>=4.47
 uharfbuzz>=0.39
+# shot / scene detection (Library ✂ Scenes)
+scenedetect>=0.6.4

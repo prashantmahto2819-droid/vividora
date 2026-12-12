@@ -34,7 +34,7 @@ Windows PC (NVIDIA GPU)            Ubuntu VM (Docker)
 - **API for other software** — API keys + `/api/v1` (`api/keys_api.py`, `api/v1_api.py`, `apikeys.py`, `webhooks.py`); guide `docs/api.md`, full setup/update `docs/setup.md`
 - Claude से जोड़ना (MCP): [docs/mcp.md](docs/mcp.md)
 - Auto Documentary: [docs/documentary.md](docs/documentary.md) · Server देखभाल: [docs/ops.md](docs/ops.md)
-- 🧊 Blender 3D (सोने/Neon/काँच के 3D title, logo, model — Blender से): [docs/blender.md](docs/blender.md) · Font Studio: [docs/font-studio.md](docs/font-studio.md)
+- 🧊 Blender 3D (सोने/Neon/काँच के 3D title, logo, model — Blender से): [docs/blender.md](docs/blender.md) · 🪄 AI Tools (background हटाओ, मिटाओ, HD, slow-mo, shots, lip-sync, image→3D): [docs/ai-tools.md](docs/ai-tools.md) · Font Studio: [docs/font-studio.md](docs/font-studio.md)
 - Setup guides: `docs/first-video.md`, `docs/cloudflare-tunnel.md`, `docs/google-drive.md`; research: `docs/research-editors-2026.md`
 
 ## Editor (CapCut-style)

@@ -31,6 +31,21 @@ RUN if [ "$WITH_BLENDER" = "1" ]; then \
       && blender --version | head -1; \
     fi
 
+# Real-ESRGAN (BSD-3) + RIFE (MIT) ncnn-Vulkan builds for 🪄 AI Tools → video HD / smooth / slow-mo (docs/ai-tools.md).
+# They need a Vulkan GPU; mesa's lavapipe gives a CPU Vulkan so photos still work here (videos use ffmpeg unless a GPU).
+ARG WITH_ENHANCE=1
+RUN if [ "$WITH_ENHANCE" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends unzip libvulkan1 mesa-vulkan-drivers libgomp1 \
+      && rm -rf /var/lib/apt/lists/* \
+      && curl -fsSL -o /tmp/esr.zip https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip \
+      && mkdir -p /opt/realesrgan && unzip -q /tmp/esr.zip -d /opt/realesrgan && rm /tmp/esr.zip \
+      && curl -fsSL -o /tmp/rife.zip https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-ubuntu.zip \
+      && unzip -q /tmp/rife.zip -d /opt && rm /tmp/rife.zip && mv /opt/rife-ncnn-vulkan-20221029-ubuntu /opt/rife \
+      && find /opt/rife -mindepth 1 -maxdepth 1 -type d ! -name rife-v4.6 -exec rm -rf {} + \
+      && B=$(find /opt/realesrgan -name realesrgan-ncnn-vulkan -type f | head -1) && chmod +x "$B" /opt/rife/rife-ncnn-vulkan \
+      && ln -sf "$B" /usr/local/bin/realesrgan-ncnn-vulkan && ln -sf /opt/rife/rife-ncnn-vulkan /usr/local/bin/rife-ncnn-vulkan; \
+    fi
+
 COPY vividora ./vividora
 COPY presets ./presets
 COPY fonts ./fonts

@@ -1,0 +1,40 @@
+# 🪄 AI Tools + open-source upgrades (Dec 2026)
+
+Menu → Design · आवाज़ · 3D → **AI Tools** (`#/aitools`). Library की किसी photo / video पर open-source AI चलता है;
+नतीजा **नया Library item** बनता है (original वैसा ही रहता है) — editor, thumbnail, montage, Blender 3D सब में मिलता है।
+
+| Tab | काम | Model (license) | कहाँ चलता है |
+|---|---|---|---|
+| 📷 Photo | ✂ Background हटाओ | IS-Net (Apache-2.0) — तेज़, ~1 GB RAM · BiRefNet (MIT) — बालों तक बारीक, ~8 GB RAM | इसी server का CPU, मुफ़्त |
+| 📷 Photo | 🩹 कुछ मिटाओ (brush से) | LaMa (Apache-2.0, ONNX) — model न मिले तो OpenCV inpaint | CPU, मुफ़्त |
+| 📷 Photo | 🔍 2× / 4× बड़ा | Real-ESRGAN (BSD-3) — Vulkan न हो तो Lanczos + sharpen | CPU / GPU |
+| 🎬 Video | HD (2× / 4×, 4K तक) | Real-ESRGAN ncnn-Vulkan — नहीं तो ffmpeg (denoise + Lanczos + sharpen) | GPU (RX 580 भी) / CPU |
+| 🎬 Video | Smooth 60fps, Slow-motion 2×/4× | RIFE v4.6 ncnn-Vulkan (MIT) — नहीं तो ffmpeg motion-interpolation | GPU / CPU |
+| ✂ Shots | लंबे video / reel के हर camera-cut को अलग B-roll clip | PySceneDetect (BSD-3) | CPU |
+| ☁ GPU | 👄 Lip-sync — होंठ नई आवाज़ से मिलें (dubbing) | LatentSync (Apache-2.0) on fal.ai, ~$0.20 / clip (40 s तक) | rented GPU |
+| ☁ GPU | 🧊 Image → 3D (.glb) | TRELLIS.2 (Microsoft) on fal.ai | rented GPU |
+
+Models पहली बार इस्तेमाल पर अपने-आप download होते हैं (IS-Net/BiRefNet: GitHub, LaMa: Hugging Face) और worker के
+`/models/vividora` volume में रहते हैं। ☁ वाले काम API & Keys की **FAL_KEY** से चलते हैं और 💰 खर्च में गिने जाते हैं।
+
+## बदले / सुधरे हिस्से
+- **AI video (Auto Documentary के AI clips):** default अब **Wan 2.2** (Alibaba, Apache-2.0 open weights) — `fal-ai/wan/v2.2-a14b/image-to-video`,
+  480p, ~5 s, $0.04/second। पुराना LTX-Video चाहिए: `.env` में `AI_VIDEO_MODEL=fal-ai/ltx-video/image-to-video`।
+- **Montage (beat cut):** हर clip के अंदर के shot-change पहचाने जाते हैं; cut अब किसी shot के बीच में दो shots नहीं मिलाता।
+- **Transcript speed:** `.env` में `WHISPER_MODEL=large-v3-turbo` — CPU पर ~5× तेज़, हिंदी थोड़ी कम सटीक। Default `large-v3` ही है।
+- **कलाकार fonts worker में:** on-demand बने fonts अब captions/3D render में भी (worker API से copy करता है)।
+
+## Windows वाले RX 580 पर AI video (HD / slow-mo)
+VM को GPU नहीं मिलता, पर Windows को मिलता है — Real-ESRGAN और RIFE Vulkan पर चलते हैं (AMD पर भी):
+1. Z440 के Windows में repo update करें: `cd vividora; git pull`
+2. `cd gpu-worker; Set-ExecutionPolicy -Scope Process Bypass; .\install.ps1` (tools\ में Real-ESRGAN + RIFE आ जाते हैं)
+3. `gpu-worker.env` में: `ENHANCE=1` (NVIDIA नहीं है तो `TRANSCRIBE=0` और `DUB=0` भी)
+4. `.\run.ps1` — अब 🎬 Video के काम Windows GPU उठाएगा।
+
+## Server (Docker)
+`WITH_ENHANCE=1` (default) image में Real-ESRGAN + RIFE + mesa Vulkan (CPU) डालता है। Python packages: `scenedetect`.
+Test: `cd server && python3 tests/test_aitools.py` (fal.ai के लिए नकली server; GPU tools न हों तो ffmpeg वाला रास्ता)।
+
+## आगे (GPU आने पर)
+SAM 2 (video में object पकड़ना), FLUX.1 schnell (local images), Wan 2.2 local, IndicTrans2 (offline अनुवाद) —
+RTX 3060 / cloud GPU मिलने पर इसी AI Tools page में जुड़ेंगे।

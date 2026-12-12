@@ -191,6 +191,9 @@ def clip(path: Path, kind: str = "video", fps: float = 4.0, max_seconds: float =
     m = np.array(mot)
     if len(m) > 1:
         m[0] = m[1]
+    # shot changes inside the clip (a big jump between two samples): a cut window should not straddle one
+    med = float(np.median(m)) if len(m) else 0.0
+    cuts = [round(ts[i], 2) for i in range(1, len(m)) if m[i] > max(0.16, 5 * med) and m[i] >= m[max(0, i - 1)] and m[i] >= m[min(len(m) - 1, i + 1)]]
     s = np.array(sharp)
     b = np.array(bright)
     mn = m / (np.percentile(m, 90) or 1)
@@ -208,7 +211,7 @@ def clip(path: Path, kind: str = "video", fps: float = 4.0, max_seconds: float =
     score += 0.2 * aud
     return {"kind": "video", "duration": round(dur, 2), "w": w, "h": h, "t": [round(x, 2) for x in ts],
             "score": [round(float(x), 3) for x in score], "motion": [round(float(x), 4) for x in mn],
-            "fx": fxs, "fy": fys, "face": faces, "audio": [round(float(x), 3) for x in aud],
+            "fx": fxs, "fy": fys, "face": faces, "audio": [round(float(x), 3) for x in aud], "cuts": cuts,
             "thumbs": [t.tolist() for t in thumbs]}
 
 
@@ -268,7 +271,10 @@ def _window(c: dict, a: float, d: float) -> tuple[float, float, float, float, bo
     fx = c["fx"][i0:i1] or [.5]
     fy = c["fy"][i0:i1] or [.5]
     fc = c["face"][i0:i1] or [False]
-    return float(np.mean(sc)), float(np.mean(mo)), float(np.median(fx)), float(np.median(fy)), any(fc)
+    score = float(np.mean(sc))
+    if any(a + 0.15 < k < a + d - 0.15 for k in c.get("cuts") or []):
+        score -= 0.35  # this window would show the end of one shot and the start of another
+    return score, float(np.mean(mo)), float(np.median(fx)), float(np.median(fy)), any(fc)
 
 
 # ------------------------------------------------------------------ plan

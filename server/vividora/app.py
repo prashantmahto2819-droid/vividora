@@ -172,6 +172,8 @@ def create_app() -> Starlette:
     api_routes += chars3d_api.routes  # 3D Studio: procedural characters, scenes, lip-sync, explainers
     from .api import blender_api
     api_routes += blender_api.routes  # Blender 3D: ray-traced 3D titles, logos, model showcases
+    from .api import aitools_api
+    api_routes += aitools_api.routes  # AI Tools: cutout, eraser, upscale, smooth/slow-mo, shots, lip-sync, image → 3D
     from .api import copilot_api
     api_routes += copilot_api.routes  # Channel Copilot: hook scores, weekly audit, comment drafts
     from .api import ytshorts_api

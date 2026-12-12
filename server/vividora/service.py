@@ -625,6 +625,89 @@ def after_job(c, job: dict, result: dict) -> None:
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 
+    elif kind == "cloudai":
+        f = next((x for x in (result.get("files") or []) if x.get("kind") == "cloudai"), None)
+        if f and f.get("path"):
+            from .api.library import _probe_meta
+            pl = job.get("payload") or {}
+            src_item = db.get("library", pl.get("library_id") or "") or {}
+            src = storage.abs_path(f["path"])
+            three = result.get("op") == "image3d"
+            lib_kind = "3d_model" if three else "broll"
+            item_id = db.new_id()
+            fname = "model.glb" if three else storage.safe_name(src.name)
+            rel = str(Path(f"ws_{project['workspace_id']}") / "library" / lib_kind / f"{item_id[:8]}_{fname}")
+            dst = storage.ensure_parent(rel)
+            shutil.move(str(src), str(dst))
+            base = (src_item.get("name") or "file").rsplit(".", 1)[0][:90]
+            name = f"{base} (TRELLIS 3D)" if three else f"{base} — lip-sync"
+            db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": lib_kind, "name": name[:120], "path": rel,
+                                     "size": dst.stat().st_size, "mime": "model/gltf-binary" if three else "video/mp4",
+                                     "meta": {} if three else _probe_meta(dst, "broll"), "created_by": pl.get("user_id"), "created_at": db.now(),
+                                     "tags": "3d,glb,trellis" if three else "lipsync,latentsync", "source": "cloudai",
+                                     "license": src_item.get("license") or "own", "scope": src_item.get("scope") or "ws"})
+            db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
+        return
+
+    elif kind == "scenes":
+        # shots found: remembered on the source item; with "split", every shot becomes a B-roll clip of its own
+        pl = job.get("payload") or {}
+        src_item = db.get("library", pl.get("library_id") or "")
+        made = []
+        if src_item:
+            meta = {**(src_item.get("meta") or {}), "scenes": result.get("scenes") or []}
+            db.update(c, "library", src_item["id"], {"meta": meta})
+            from .api.library import _probe_meta
+            base = (src_item.get("name") or "video").rsplit(".", 1)[0][:90]
+            for i, f in enumerate(result.get("files") or []):
+                src = storage.abs_path(f["path"])
+                item_id = db.new_id()
+                rel = str(Path(f"ws_{project['workspace_id']}") / "library" / "broll" / f"{item_id[:8]}_{storage.safe_name(src.name)}")
+                dst = storage.ensure_parent(rel)
+                shutil.move(str(src), str(dst))
+                db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": "broll", "name": f"{base} — shot {i + 1}"[:120],
+                                         "path": rel, "size": dst.stat().st_size, "mime": "video/mp4",
+                                         "meta": {**_probe_meta(dst, "broll"), "scene_of": src_item["id"], "scene": {"start": f.get("start"), "end": f.get("end")}},
+                                         "created_by": pl.get("user_id"), "created_at": db.now(), "tags": "scene,shot", "source": "scenes",
+                                         "license": src_item.get("license") or "own", "scope": src_item.get("scope") or "ws"})
+                made.append(item_id)
+        db.update(c, "jobs", job["id"], {"result": {**result, "library_ids": made}})
+        return
+
+    elif kind in ("photoai", "enhance"):
+        # a cleaned / enlarged photo, or an enhanced video → a new Library item next to the original
+        f = next((x for x in (result.get("files") or []) if x.get("kind") == kind), None)
+        if f and f.get("path"):
+            from .api.library import _probe_meta
+            pl = job.get("payload") or {}
+            src_item = db.get("library", pl.get("library_id") or "") or {}
+            src = storage.abs_path(f["path"])
+            lib_kind = "image" if kind == "photoai" else "broll"
+            item_id = db.new_id()
+            rel = str(Path(f"ws_{project['workspace_id']}") / "library" / lib_kind / f"{item_id[:8]}_{storage.safe_name(src.name)}")
+            dst = storage.ensure_parent(rel)
+            shutil.move(str(src), str(dst))
+            op = pl.get("op") or kind
+            label = {"cutout": "बिना background", "erase": "साफ़ किया", "upscale": f"{pl.get('scale') or 2}× बड़ा",
+                     "smooth": "smooth 60fps", "slowmo": f"{pl.get('factor') or 2}× slow-mo"}.get(op, op)
+            if kind == "enhance" and op == "upscale":
+                label = f"HD {result.get('width')}×{result.get('height')}"
+            base = (src_item.get("name") or "file").rsplit(".", 1)[0][:90]
+            meta = {**(_probe_meta(dst, lib_kind) if kind == "enhance" else {}), kind: {"op": op, "engine": result.get("engine"), "from": pl.get("library_id")}}
+            if kind == "photoai":
+                try:
+                    from PIL import Image
+                    with Image.open(dst) as im:
+                        meta.update(width=im.width, height=im.height)
+                except OSError:
+                    pass
+            db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": lib_kind, "name": f"{base} — {label}"[:120],
+                                     "path": rel, "size": dst.stat().st_size, "mime": storage.guess_mime(rel), "meta": meta,
+                                     "created_by": pl.get("user_id"), "created_at": db.now(), "tags": f"{kind},{op}", "source": kind,
+                                     "license": src_item.get("license") or "own", "scope": src_item.get("scope") or "ws"})
+            db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
+        return
+
     elif kind == "blender3d":
         # a Blender render: the video (or photo) goes to the Library — B-roll (alpha webm overlays like the 3D characters) or image
         files = result.get("files") or []

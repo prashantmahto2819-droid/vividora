@@ -8,7 +8,7 @@ import * as CHS from "./chars.js";
 import * as SCN from "./scenes.js";
 import * as TL from "./tools.js";
 import * as LRN from "./learn.js";
-let B3 = null; // ./blender3d.js, loaded when the page opens
+let B3 = null, AIT = null; // ./blender3d.js, ./aitools.js — loaded when their page opens
 // 3D Studio (characters / scenes): lazy — three.js (~700 KB) only loads when the page opens
 const C3D = { mod: null, async mount(kind, root, ctx) { const ui = await import("./chars3d-ui.js"); const sc = await import("./scenes3d.js"); this.mod = { ui, sc }; return kind === "scenes3d" ? sc.mountScenes(root, ctx) : ui.mountStudio(root, ctx); },
   unmount() { this.mod?.ui.unmountStudio(); this.mod?.sc.unmountScenes(); } };
@@ -96,7 +96,7 @@ function toast(msg, ms = 2600) {
 // ---------- routing ----------
 function parseRoute() {
   const full = location.hash.replace(/^#/, "") || "/"; const [p, qs] = full.split("?");
-  const [, kind, id] = p.match(/^\/(projects|users|status|new|settings|plan|analytics|record|library|thumbs|templates|publish|trends|help|account|compress|billing|admin|signup|forgot|reset|characters3d|scenes3d|characters|scenes|copilot|yt-shorts|documentary|voicestudio|image3d|api|fonts|blender3d)?\/?([^/]*)/) || [];
+  const [, kind, id] = p.match(/^\/(projects|users|status|new|settings|plan|analytics|record|library|thumbs|templates|publish|trends|help|account|compress|billing|admin|signup|forgot|reset|characters3d|scenes3d|characters|scenes|copilot|yt-shorts|documentary|voicestudio|image3d|api|fonts|blender3d|aitools)?\/?([^/]*)/) || [];
   return { kind: kind || "home", id, q: new URLSearchParams(qs || "") };
 }
 function go(path) { location.hash = path; }
@@ -152,14 +152,14 @@ function schedulePoll() {
   if (busy || anyBusy || compBusy || ytBusy || S.route.kind === "status") S.poll = setTimeout(() => load().then(renderSoft), busy || compBusy || ytBusy ? 2500 : 6000);
 }
 // a background poll must never wipe a form someone is filling in: the upload/montage page keeps chosen files in memory
-function renderSoft() { if ((document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) || $("#pmenu") || ["thumbs", "new", "record", "templates", "characters", "scenes", "characters3d", "scenes3d", "voicestudio", "image3d", "api", "documentary", "fonts", "blender3d"].includes(S.route.kind) || $("[data-keep]")) { schedulePoll(); return; } render(); }
+function renderSoft() { if ((document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) || $("#pmenu") || ["thumbs", "new", "record", "templates", "characters", "scenes", "characters3d", "scenes3d", "voicestudio", "image3d", "api", "documentary", "fonts", "blender3d", "aitools"].includes(S.route.kind) || $("[data-keep]")) { schedulePoll(); return; } render(); }
 
 // ---------- shell: left nav, mobile top bar + tab bar ----------
 // Sidebar, grouped by what you are doing. Every section folds (click its name); the one you are in is always open.
 const NAV = [
   [null, [["home", "#/", "home", "Home"], ["projects", "#/projects", "grid", "Projects"]]],
   ["वीडियो बनाएँ", [["record", "#/record", "rec", "Record", 1], ["edit", "#/new?quick=1", "film", "Timeline Editor", 1], ["new", "#/new", "upload", "Upload", 1], ["montage", "#/new?type=montage", "music", "Montage", 1], ["yt-shorts", "#/yt-shorts", "film", "YT → Shorts", 1], ["documentary", "#/documentary", "film", "Auto Documentary", 1], ["compress", "#/compress", "zip", "Compress", 1]]],
-  ["Design · आवाज़ · 3D", [["thumbs", "#/thumbs", "image", "Thumbnails"], ["fonts", "#/fonts", "image", "Font Studio (हिंदी)"], ["templates", "#/templates", "image", "Templates"], ["voicestudio", "#/voicestudio", "music", "Voice Studio (TTS)", 1], ["characters", "#/characters", "person", "Characters", 1], ["scenes", "#/scenes", "clap", "Scenes", 1], ["characters3d", "#/characters3d", "cube", "3D Studio", 1], ["image3d", "#/image3d", "cube", "Image → 3D (.glb)", 1], ["blender3d", "#/blender3d", "cube", "Blender 3D (असली 3D)", 1]]],
+  ["Design · आवाज़ · 3D", [["thumbs", "#/thumbs", "image", "Thumbnails"], ["fonts", "#/fonts", "image", "Font Studio (हिंदी)"], ["templates", "#/templates", "image", "Templates"], ["voicestudio", "#/voicestudio", "music", "Voice Studio (TTS)", 1], ["characters", "#/characters", "person", "Characters", 1], ["scenes", "#/scenes", "clap", "Scenes", 1], ["characters3d", "#/characters3d", "cube", "3D Studio", 1], ["image3d", "#/image3d", "cube", "Image → 3D (.glb)", 1], ["blender3d", "#/blender3d", "cube", "Blender 3D (असली 3D)", 1], ["aitools", "#/aitools", "image", "AI Tools (photo/video)", 1]]],
   ["Channel बढ़ाएँ", [["plan", "#/plan", "bulb", "Plan"], ["trends", "#/trends", "trend", "Trends"], ["analytics", "#/analytics", "chart", "Analytics"], ["dashboard", "#/dashboard", "grid", "Dashboard"], ["copilot", "#/copilot", "pulse", "Copilot"], ["publish", "#/publish", "send", "Publish"]]],
   ["Library & Brand", [["library", "#/library", "lib", "Library"], ["settings", "#/settings", "tv", "Channels & Brand"]]],
   ["Settings", [["account", "#/account", "gear", "Account & Security"], ["api", "#/api", "gear", "API & Keys", 1], ["users", "#/users", "tv", "Users", 2], ["status", "#/status", "pulse", "Status"], ["help", "#/help", "help", "सीखें (Tutorials)"]]],
@@ -273,6 +273,13 @@ function render() {
     return;
   }
   if (app.dataset.mode === "blender3d" && B3) B3.unmount();
+  if (r.kind === "aitools") {
+    if (app.dataset.mode === "aitools") return;
+    ED.unmount(); app.dataset.mode = "aitools"; app.innerHTML = shellHTML(`<h2 style="margin:.2rem 0 .3rem">🪄 AI Tools</h2><div id="aitroot"></div>`, true); bindShell();
+    import("./aitools.js").then((m) => { AIT = m; return m.mount($("#aitroot"), { S, api, esc, toast }); }).catch((e) => toast(e.message));
+    return;
+  }
+  if (app.dataset.mode === "aitools" && AIT) AIT.unmount();
   const edKey = S.project ? "editor:" + S.project.id : "";
   // a re-transcribe / re-cut of a project that is already open keeps the editor (it shows the progress and locks editing)
   const reworking = S.project && ["transcribing", "cutting"].includes(S.project.status) && S.project.edl && app.dataset.mode === edKey;
@@ -478,7 +485,7 @@ function homeView() {
     ${HS.find((x) => x.id === "hero")?.on ? `<div class="hero2"><div class="hero2-t"><p class="kicker">${greet}, ${esc(S.user.name.split(" ")[0])}</p><h1>${review.length ? `${review.length} वीडियो आपकी मंज़ूरी का इंतज़ार कर रहे हैं` : working.length ? `${working.length} वीडियो पर काम चल रहा है` : "आज क्या बनाएँ?"}</h1>
       <p class="muted">Record या upload करें — Vividora cuts, captions, zoom, music, Shorts, titles और thumbnails तैयार कर देगा। आपको बस मंज़ूरी देनी है।</p></div>
       <button class="btn small quiet hcust-btn" id="home-custom" title="Sections दिखाएँ या छुपाएँ">⚙ Customize</button>
-      ${canEdit ? `<div class="qacts">${[["#/record", "rec", "Record", "Camera और teleprompter", "c1"], ["#/new", "upload", "Upload", "Recording या clips", "c2"], ["#/new?type=montage", "music", "Montage", "Music और clips", "c3"], ["#/plan", "bulb", "Plan", "Trends, ideas और script", "c4"], ["#/thumbs", "image", "Thumbnail", "ज़्यादा clicks वाले thumbnails", "c5"], ["#/new?quick=1", "film", "Timeline Editor", "वीडियो डालो, सीधे timeline में edit", "c1"], ["#/voicestudio", "music", "Voice Studio", "Text से AI आवाज़ (TTS)", "c2"], ["#/image3d", "cube", "Image → 3D", "तस्वीर से .glb model", "c3"], ["#/blender3d", "cube", "Blender 3D", "सोने/Neon के 3D title, logo", "c4"]].map(([h, i, b, s, c]) => `<a class="qact ${c}" href="${h}"><span class="qi">${ic(i)}</span><b>${b}</b><span>${s}</span></a>`).join("")}</div>` : ""}</div>` : `<div class="row between"><span></span><button class="btn small quiet" id="home-custom">⚙ Customize</button></div>`}
+      ${canEdit ? `<div class="qacts">${[["#/record", "rec", "Record", "Camera और teleprompter", "c1"], ["#/new", "upload", "Upload", "Recording या clips", "c2"], ["#/new?type=montage", "music", "Montage", "Music और clips", "c3"], ["#/plan", "bulb", "Plan", "Trends, ideas और script", "c4"], ["#/thumbs", "image", "Thumbnail", "ज़्यादा clicks वाले thumbnails", "c5"], ["#/new?quick=1", "film", "Timeline Editor", "वीडियो डालो, सीधे timeline में edit", "c1"], ["#/voicestudio", "music", "Voice Studio", "Text से AI आवाज़ (TTS)", "c2"], ["#/image3d", "cube", "Image → 3D", "तस्वीर से .glb model", "c3"], ["#/blender3d", "cube", "Blender 3D", "सोने/Neon के 3D title, logo", "c4"], ["#/aitools", "image", "AI Tools", "Background हटाओ, HD, slow-mo", "c5"]].map(([h, i, b, s, c]) => `<a class="qact ${c}" href="${h}"><span class="qi">${ic(i)}</span><b>${b}</b><span>${s}</span></a>`).join("")}</div>` : ""}</div>` : `<div class="row between"><span></span><button class="btn small quiet" id="home-custom">⚙ Customize</button></div>`}
     <div id="home-cust" hidden class="box hcust"><b>Home के sections</b> <span class="small muted">— दिखाएँ या छुपाएँ, ↑↓ से क्रम बदलें। यह इसी browser में याद रहता है।</span><ul>${HS.map((x, i) => `<li><label class="chk"><input type="checkbox" data-hs="${x.id}" ${x.on ? "checked" : ""}> ${x.label}</label><span><button class="btn small quiet" data-hsu="${i}">↑</button><button class="btn small quiet" data-hsd="${i}">↓</button></span></li>`).join("")}</ul></div>
     ${HS.find((x) => x.id === "stats")?.on ? `<div class="stats2">${counters.map(([k, n, l, h]) => `<a class="stat ${k}" href="${h}"><b>${n}</b><span>${l}</span></a>`).join("")}</div>` : ""}
     <div class="hcols2"><div class="hmain">${main}</div><div class="hside2">${side}</div></div></div>`;

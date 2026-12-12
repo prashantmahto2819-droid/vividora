@@ -17,7 +17,7 @@ log = logging.getLogger("vividora.meter")
 PRICES: dict[str, tuple[str, float, str, str]] = {
     "fal_whisper": ("PRICE_FAL_WHISPER_MIN", 0.006, "audio-minute", "fal.ai Whisper (transcript)"),
     "runpod_whisper": ("PRICE_RUNPOD_SEC", 0.0004, "GPU-second", "RunPod serverless (transcript)"),
-    "ai_video": ("AI_VIDEO_PRICE_PER_SEC", 0.03, "video-second", "AI video (fal.ai)"),
+    "ai_video": ("AI_VIDEO_PRICE_PER_SEC", 0.04, "video-second", "AI video (fal.ai Wan 2.2, 480p)"),
     "ai_image": ("PRICE_AI_IMAGE", 0.0, "image", "AI image"),
     "elevenlabs": ("PRICE_ELEVENLABS_1K", 0.2, "1000 chars", "ElevenLabs voice"),
     "fal_tts": ("PRICE_FAL_TTS_1K", 0.025, "1000 chars", "fal.ai voice"),
@@ -28,6 +28,8 @@ PRICES: dict[str, tuple[str, float, str, str]] = {
     "runpod_tts_sec": ("PRICE_RUNPOD_TTS_SEC", 0.001, "audio-second", "RunPod voice (Chatterbox)"),
     "runpod_video": ("PRICE_RUNPOD_VIDEO_SEC", 0.02, "video-second", "AI video (RunPod)"),
     "stems_fal": ("PRICE_STEMS_FAL_SEC", 0.0007, "audio-second", "आवाज़/music अलग (fal.ai Demucs)"),
+    "lipsync": ("PRICE_LIPSYNC", 0.20, "clip ≤40 s", "होंठ मिलाना / lip-sync (fal.ai LatentSync)"),
+    "image3d_cloud": ("PRICE_TRELLIS", 0.25, "model", "Image → 3D (fal.ai TRELLIS.2)"),
 }
 
 

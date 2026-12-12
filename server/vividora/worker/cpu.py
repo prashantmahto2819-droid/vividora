@@ -234,7 +234,7 @@ def _montage_quality(preset: dict, quality: str | None, size: str | None = None)
     return preset, env
 
 
-HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems", "blender3d"}
+HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems", "blender3d", "enhance"}
 
 
 def _x264_preset(p: dict) -> str | None:
@@ -459,6 +459,69 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             up = client.upload(job["id"], r["file"], "storyboard3d", "explainer")
             return {"duration": r["duration"], "scenes": r["scenes"], "transcript": r["transcript"],
                     "files": [{"kind": "storyboard3d", "path": up["path"], "mime": "video/mp4"}]}
+
+        if kind == "photoai":
+            # photo AI on this CPU: background removal (IS-Net / BiRefNet), object eraser (LaMa), upscale (engine/photoai)
+            import base64 as _b64
+            from ..engine import photoai
+            pl = job["payload"] or {}
+            prog = _progress(client, job["id"])
+            prog(0.05, "photo ला रहे हैं")
+            src = client.download_library(pl["library_id"], tmp / "src" / ("in" + (pl.get("ext") or ".png")))
+            op = pl.get("op") or "cutout"
+            out = tmp / "out" / f"{op}.png"
+            prog(0.2, {"cutout": "background हटा रहे हैं", "erase": "मिटा रहे हैं", "upscale": "बड़ा कर रहे हैं"}.get(op, op))
+            engine = op
+            if op == "cutout":
+                photoai.cutout(src, out, pl.get("model") or "fast", bg=pl.get("bg") or None)
+                engine = pl.get("model") or "fast"
+            elif op == "erase":
+                mk = tmp / "mask.png"
+                mk.write_bytes(_b64.b64decode(str(pl.get("mask") or "").split(",", 1)[-1]))
+                _, engine = photoai.erase(src, mk, out)
+            else:
+                _, engine = photoai.upscale(src, out, int(pl.get("scale") or 2))
+            prog(0.95, "upload")
+            up = client.upload(job["id"], out, "photoai", op)
+            return {"engine": engine, "op": op, "files": [{"kind": "photoai", "path": up["path"], "mime": "image/png"}]}
+
+        if kind == "scenes":
+            # PySceneDetect: a long video / reel → its shots; optionally each shot becomes its own B-roll clip
+            from ..engine import scenecut
+            pl = job["payload"] or {}
+            prog = _progress(client, job["id"])
+            prog(0.02, "video ला रहे हैं")
+            src = client.download_library(pl["library_id"], tmp / "src" / ("in" + (pl.get("ext") or ".mp4")))
+            sc = scenecut.detect(src, min_len=float(pl.get("min_len") or 0.8), on_progress=lambda f, m: prog(0.05 + 0.5 * f, m))
+            files = []
+            if pl.get("split") and len(sc) > 1:
+                chosen = [sc[i] for i in (pl.get("only") or range(len(sc))) if 0 <= int(i) < len(sc)][:60]
+                for i, f in enumerate(scenecut.split(src, chosen, tmp / "scenes", on_progress=lambda f, m: prog(0.6 + 0.35 * f, m))):
+                    up = client.upload(job["id"], f, "scene", f"scene {i + 1}")
+                    files.append({"kind": "scene", "path": up["path"], "mime": "video/mp4", "start": chosen[i]["start"], "end": chosen[i]["end"]})
+            return {"scenes": sc, "files": files}
+
+        if kind == "cloudai":
+            # open-source GPU models on a rented GPU (fal.ai): LatentSync lip-sync, TRELLIS.2 image → 3D (engine/cloudgpu)
+            from ..engine import cloudgpu
+            pl = job["payload"] or {}
+            prog = _progress(client, job["id"])
+            prog(0.02, "files ला रहे हैं")
+            if pl.get("op") == "lipsync":
+                v = client.download_library(pl["library_id"], tmp / "src" / ("v" + (pl.get("ext") or ".mp4")))
+                a = client.download_library(pl["audio_id"], tmp / "src" / ("a" + (pl.get("audio_ext") or ".mp3")))
+                out = cloudgpu.lipsync(v, a, tmp / "ls", on_progress=prog)
+                up = client.upload(job["id"], out, "cloudai", "lipsync")
+                return {"op": "lipsync", "files": [{"kind": "cloudai", "path": up["path"], "mime": "video/mp4"}]}
+            img = client.download_library(pl["library_id"], tmp / "src" / ("i" + (pl.get("ext") or ".png")))
+            out = cloudgpu.image_to_3d(img, tmp / "t3d", resolution=int(pl.get("resolution") or 1024), on_progress=prog)
+            up = client.upload(job["id"], out, "cloudai", "model")
+            return {"op": "image3d", "files": [{"kind": "cloudai", "path": up["path"], "mime": "model/gltf-binary"}]}
+
+        if kind == "enhance":
+            # video upscale / smooth / slow-motion (engine/enhance: Real-ESRGAN + RIFE on a Vulkan GPU, else ffmpeg)
+            from ..engine import enhance
+            return enhance.handle_job(client, job, tmp, on_progress=_progress(client, job["id"]))
 
         if kind == "blender3d":
             # Blender 3D: text / logo / model → ray-traced frames (engine/blender3d) → mp4, alpha webm or png
@@ -888,6 +951,9 @@ def main() -> None:
     from ..engine import blender3d as _b3
     if _b3.available()["ok"]:
         kinds.append("blender3d")  # only a worker that has Blender takes the 3D renders
+    kinds += ["photoai", "enhance", "scenes"]
+    if os.getenv("FAL_KEY"):
+        kinds.append("cloudai")  # LatentSync / TRELLIS.2 on fal.ai
     # lanes: a "quick" worker only takes the short pipeline steps, so a new upload's transcript / cuts / plan
     # never wait behind a long render running on the "heavy" worker (docker compose --profile quick up -d)
     lane = (os.getenv("WORKER_LANE") or "all").lower()

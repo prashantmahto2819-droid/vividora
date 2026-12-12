@@ -66,6 +66,15 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
         with tempfile.TemporaryDirectory(prefix="vividora_dub_") as td:
             return vividora_tts.handle_job(client, job, Path(td), on_progress=progress)
 
+    if job["kind"] == "enhance":
+        # video HD / smooth / slow-mo with Real-ESRGAN + RIFE on this PC's GPU through Vulkan (works on AMD too)
+        try:
+            import vividora_enhance  # copied from server/vividora/engine/enhance.py by install.ps1
+        except ImportError:
+            raise ValueError("lib\\vividora_enhance.py नहीं मिला — gpu-worker में .\\install.ps1 दोबारा चलाएँ") from None
+        with tempfile.TemporaryDirectory(prefix="vividora_enh_") as td:
+            return vividora_enhance.handle_job(client, job, Path(td), on_progress=progress)
+
     audio_asset = next((a for a in assets if a["kind"] == "audio_asr"), None)
     if audio_asset is None:
         raise ValueError("project has no audio_asr file")
@@ -105,8 +114,16 @@ def main() -> None:
     # "dub" = AI voice-over. Set DUB=0 in gpu-worker.env to leave it to the CPU worker (TTS_LOCAL=1).
     # TRANSCRIBE=0: leave transcription to the server (e.g. a PC without an NVIDIA GPU that only makes AI voices)
     kinds = ([] if os.environ.get("TRANSCRIBE", "1") == "0" else ["transcribe"]) + ([] if os.environ.get("DUB", "1") == "0" else ["dub"])
+    # ENHANCE=1: video HD / smooth / slow-mo on this GPU (Vulkan — the AMD RX 580 works); tools\ from install.ps1
+    if os.environ.get("ENHANCE", "0") == "1":
+        tools = HERE / "tools"
+        esr = next(tools.glob("realesrgan/**/realesrgan-ncnn-vulkan.exe"), None) if tools.exists() else None
+        os.environ.setdefault("REALESRGAN_BIN", str(esr or ""))
+        os.environ.setdefault("RIFE_BIN", str(tools / "rife" / "rife-ncnn-vulkan.exe"))
+        os.environ.setdefault("ENHANCE_FORCE_AI", "1")
+        kinds.append("enhance")
     if not kinds:
-        raise SystemExit("TRANSCRIBE=0 और DUB=0 दोनों — इस worker के पास कोई काम नहीं")
+        raise SystemExit("TRANSCRIBE=0, DUB=0 और ENHANCE=0 — इस worker के पास कोई काम नहीं")
     run_loop(ApiClient(base, token, name), kinds, handle,
              poll=float(os.environ.get("POLL_SECONDS", "4")), info=info)
 

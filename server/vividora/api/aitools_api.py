@@ -1,0 +1,165 @@
+"""🪄 AI Tools: open-source models for photos and videos already in the Library. Each run makes a NEW Library item.
+
+GET  /aitools                   → what can run here (models present, Vulkan GPU for Real-ESRGAN / RIFE, fal key) + recent jobs
+POST /aitools/photo             → {library_id, op: cutout|erase|upscale, model?, mask? (PNG data URL), scale?, bg?}
+POST /aitools/video             → {library_id, op: upscale|smooth|slowmo, scale?, factor?}
+POST /aitools/scenes            → {library_id, split?: bool, only?: [index]}   shots of a long video (PySceneDetect)
+POST /aitools/lipsync           → {library_id (video), audio_id}               LatentSync on fal.ai (paid)
+POST /aitools/image3d           → {library_id (image), resolution?}            TRELLIS.2 on fal.ai (paid)
+GET  /aitools/jobs/{id}         → progress + the new Library item(s)
+"""
+from __future__ import annotations
+
+from starlette.requests import Request
+from starlette.routing import Route
+
+from .. import db, queue, service
+from ..engine import cloudgpu, enhance, photoai
+from .deps import ApiError, body, ok, rate_limit, require
+
+KINDS = ("photoai", "enhance", "scenes", "cloudai")
+VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
+
+
+def _item(user: dict, item_id: str, kinds: tuple[str, ...], what: str) -> dict:
+    from .teams_api import visible_scopes
+    it = db.get("library", str(item_id or ""))
+    if not it or it["workspace_id"] != user["workspace_id"] or (it.get("scope") or "ws") not in visible_scopes(user):
+        raise ApiError(404, "Library item नहीं मिला")
+    if it["kind"] not in kinds:
+        raise ApiError(422, what)
+    return it
+
+
+def _ext(it: dict) -> str:
+    p = str(it.get("path") or "")
+    return "." + p.rsplit(".", 1)[-1].lower() if "." in p else ""
+
+
+def _view(j: dict | None) -> dict | None:
+    if not j:
+        return None
+    pl, res = j.get("payload") or {}, j.get("result") or {}
+    from .library import _view as lview
+    ids = [res["library_id"]] if res.get("library_id") else list(res.get("library_ids") or [])
+    items = [lview(it) for it in (db.get("library", i) for i in ids[:40]) if it]
+    src = db.get("library", pl.get("library_id") or "")
+    return {"id": j["id"], "kind": j["kind"], "op": pl.get("op") or j["kind"], "status": j["status"], "progress": j.get("progress"),
+            "message": j.get("message"), "error": (j.get("error") or "").strip().splitlines()[-1][:300] if j.get("error") else None,
+            "engine": res.get("engine"), "source": {"id": src["id"], "name": src["name"]} if src else None,
+            "scenes": len(res.get("scenes") or []) if j["kind"] == "scenes" else None, "items": items, "created_at": j.get("created_at")}
+
+
+def _queue(user: dict, kind: str, payload: dict) -> dict:
+    with db.tx() as c:
+        tp = service.tools_project(c, user["workspace_id"])
+        busy = c.execute(f"SELECT COUNT(*) FROM jobs WHERE project_id = ? AND kind IN ({','.join('?' * len(KINDS))}) AND status IN ('queued','running')",
+                         (tp["id"], *KINDS)).fetchone()[0]
+        if busy >= 8:
+            raise ApiError(409, "पहले के काम पूरे होने दें (8 से ज़्यादा line में नहीं)")
+        job = queue.enqueue(c, tp["id"], kind, {**payload, "user_id": user["id"]})
+        service.log(c, user["workspace_id"], f"aitools.{kind}", user_id=user["id"], project_id=tp["id"],
+                    detail={k: v for k, v in payload.items() if k != "mask"})
+    return ok({"job": _view(job)}, 201)
+
+
+@require("viewer")
+async def state(request: Request, user: dict):
+    row = db.conn().execute("SELECT id FROM projects WHERE workspace_id = ? AND kind = 'tools' LIMIT 1", (user["workspace_id"],)).fetchone()
+    jobs = db.rows(db.conn().execute(
+        f"SELECT * FROM jobs WHERE project_id = ? AND kind IN ({','.join('?' * len(KINDS))}) ORDER BY created_at DESC LIMIT 30",
+        (row[0], *KINDS))) if row else []
+    from ..engine import meter
+    return ok({"photo": {"models": photoai.status(), "labels": photoai.LABELS},
+               "video": enhance.status(), "ops": enhance.OPS,
+               "cloud": {"ready": cloudgpu.ready(), "lipsync_usd": meter.price("lipsync"), "image3d_usd": meter.price("image3d_cloud")},
+               "jobs": [_view(j) for j in jobs]})
+
+
+@require("editor")
+async def photo(request: Request, user: dict):
+    rate_limit(request, "aitools", 30)
+    b = await body(request)
+    it = _item(user, b.get("library_id"), ("image", "logo", "sticker", "frame"), "कोई photo चुनें")
+    op = b.get("op") if b.get("op") in ("cutout", "erase", "upscale") else "cutout"
+    pl = {"library_id": it["id"], "op": op, "ext": _ext(it)}
+    if op == "cutout":
+        pl["model"] = b.get("model") if b.get("model") in photoai.MATTE else "fast"
+        bg = str(b.get("bg") or "")
+        pl["bg"] = bg if len(bg) == 7 and bg.startswith("#") else ""
+    elif op == "erase":
+        m = str(b.get("mask") or "")
+        if not m.startswith("data:image/png;base64,") or len(m) > 3_000_000:
+            raise ApiError(422, "जो मिटाना है उस पर brush चलाएँ")
+        pl["mask"] = m
+    else:
+        pl["scale"] = 4 if int(b.get("scale") or 2) >= 4 else 2
+    return _queue(user, "photoai", pl)
+
+
+@require("editor")
+async def video(request: Request, user: dict):
+    rate_limit(request, "aitools", 30)
+    b = await body(request)
+    it = _item(user, b.get("library_id"), ("broll", "music"), "कोई video चुनें")
+    if _ext(it) not in VIDEO_EXT:
+        raise ApiError(422, "कोई video चुनें")
+    op = b.get("op") if b.get("op") in enhance.OPS else "upscale"
+    dur = float((it.get("meta") or {}).get("duration") or 0)
+    if dur > 600:
+        raise ApiError(422, "10 मिनट तक के video — पहले ✂ Scenes से छोटा करें")
+    return _queue(user, "enhance", {"library_id": it["id"], "op": op, "ext": _ext(it), "scale": 4 if int(b.get("scale") or 2) >= 4 else 2,
+                                    "factor": 4 if int(b.get("factor") or 2) >= 4 else 2})
+
+
+@require("editor")
+async def scenes(request: Request, user: dict):
+    rate_limit(request, "aitools", 30)
+    b = await body(request)
+    it = _item(user, b.get("library_id"), ("broll", "music"), "कोई video चुनें")
+    if _ext(it) not in VIDEO_EXT:
+        raise ApiError(422, "कोई video चुनें")
+    only = [int(i) for i in (b.get("only") or []) if str(i).isdigit()][:60]
+    return _queue(user, "scenes", {"library_id": it["id"], "ext": _ext(it), "split": bool(b.get("split")), "only": only or None,
+                                   "min_len": min(5.0, max(0.3, float(b.get("min_len") or 0.8)))})
+
+
+@require("editor")
+async def lipsync(request: Request, user: dict):
+    rate_limit(request, "aitools", 10)
+    if not cloudgpu.ready():
+        raise ApiError(422, "fal.ai key नहीं है — API & Keys में डालें")
+    b = await body(request)
+    v = _item(user, b.get("library_id"), ("broll",), "चेहरे वाला video चुनें")
+    a = _item(user, b.get("audio_id"), ("voice", "sfx", "music"), "नई आवाज़ (audio) चुनें")
+    return _queue(user, "cloudai", {"op": "lipsync", "library_id": v["id"], "ext": _ext(v), "audio_id": a["id"], "audio_ext": _ext(a)})
+
+
+@require("editor")
+async def image3d(request: Request, user: dict):
+    rate_limit(request, "aitools", 10)
+    if not cloudgpu.ready():
+        raise ApiError(422, "fal.ai key नहीं है — API & Keys में डालें")
+    b = await body(request)
+    it = _item(user, b.get("library_id"), ("image", "logo", "sticker"), "कोई photo चुनें")
+    return _queue(user, "cloudai", {"op": "image3d", "library_id": it["id"], "ext": _ext(it), "resolution": int(b.get("resolution") or 1024)})
+
+
+@require("viewer")
+async def job_state(request: Request, user: dict):
+    j = db.get("jobs", request.path_params["job_id"])
+    p = db.get("projects", j["project_id"]) if j else None
+    if not j or j["kind"] not in KINDS or not p or p["workspace_id"] != user["workspace_id"]:
+        raise ApiError(404, "job नहीं मिला")
+    return ok({"job": _view(j)})
+
+
+routes = [
+    Route("/aitools", state),
+    Route("/aitools/photo", photo, methods=["POST"]),
+    Route("/aitools/video", video, methods=["POST"]),
+    Route("/aitools/scenes", scenes, methods=["POST"]),
+    Route("/aitools/lipsync", lipsync, methods=["POST"]),
+    Route("/aitools/image3d", image3d, methods=["POST"]),
+    Route("/aitools/jobs/{job_id}", job_state),
+]
