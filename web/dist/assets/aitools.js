@@ -58,7 +58,7 @@ function formHtml() {
   const audios = lib.filter((x) => ["voice", "sfx", "music"].includes(x.kind) && !VIDEO_RE.test(x.name || ""));
   const vid = st.video || {}, ai = vid.video_ai || {};
   const tab = s.tab;
-  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["chart", "📊 Charts"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["chart", "📊 Charts"], ["tr", "🔤 अनुवाद"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
   if (tab === "photo") return tabs + `
     <div class="sec"><h4>Photo चुनें</h4>${pick(photos, "photo_id", "Library में photo नहीं — Library में upload करें")}</div>
     <div class="sec"><h4>क्या करना है</h4>${chips("pop", [["cutout", "✂ Background हटाओ"], ["erase", "🩹 कुछ मिटाओ"], ["upscale", "🔍 बड़ा / HD करो"]])}
@@ -83,6 +83,13 @@ function formHtml() {
     <div class="row"><button class="btn primary" id="ait-go">▶ Shots ढूँढो</button></div>`;
   if (tab === "lottie") return tabs + lottieHtml();
   if (tab === "chart") return tabs + chartHtml();
+  if (tab === "tr") return tabs + (st.translate?.indictrans
+    ? `<div class="sec"><h4>IndicTrans2 — इसी server पर, मुफ़्त</h4>${chips("trDir", [["en-hi", "English → हिंदी"], ["hi-en", "हिंदी → English"]])}
+      <textarea id="tr-in" rows="6" style="width:100%;margin-top:.5rem" placeholder="यहाँ text लिखें या paste करें">${esc(s.trIn || "")}</textarea>
+      <div class="row" style="margin-top:.4rem"><button class="btn primary" id="tr-go">🔤 अनुवाद करो</button><button class="btn small quiet" id="tr-copy" ${s.trOut ? "" : "disabled"}>Copy</button></div>
+      ${s.trOut ? `<div class="sec" style="margin-top:.5rem;white-space:pre-wrap" id="tr-out">${esc(s.trOut)}</div>` : ""}
+      <p class="hint">AI4Bharat का IndicTrans2 (MIT)। पहली बार model load होने में 1–2 मिनट।</p></div>`
+    : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">IndicTrans2 (हिंदी↔English अनुवाद, इसी server पर मुफ़्त) अभी install नहीं है। Server की <code>.env</code> में <b>WITH_INDICTRANS=1</b> लिखकर update करें (image ~2–3 GB बड़ी होगी)। Dubbing में Gemini key न हो तो यही इस्तेमाल होगा।</div>`);
   const cl = st.cloud || {};
   return tabs + `${cl.ready ? "" : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">fal.ai key नहीं है — <a href="#/api">API & Keys</a> में <b>FAL_KEY</b> डालें। ये models GPU पर चलते हैं (इस server में GPU नहीं), हर बार थोड़ा पैसा लगता है।</div>`}
     <div class="sec"><h4>${chips("gop", [["lipsync", "👄 Lip-sync (LatentSync)"], ["image3d", "🧊 Image → 3D (TRELLIS.2)"]])}</h4>
@@ -317,6 +324,15 @@ function bind() {
       A.lot = await ctx.api("GET", "/aitools/lottie"); s.lot = d.id; s.lotTexts = {}; draw();
     } catch (e) { ctx.toast(e.message); }
   };
+  const ti = $("#tr-in", r); if (ti) ti.oninput = () => { s.trIn = ti.value; };
+  const tg = $("#tr-go", r);
+  if (tg) tg.onclick = async () => {
+    if (!String(s.trIn || "").trim()) return ctx.toast("पहले text लिखें");
+    const [src, dst] = (s.trDir || "en-hi").split("-"); tg.disabled = true; tg.textContent = "⏳ अनुवाद हो रहा है…";
+    try { const d = await ctx.api("POST", "/aitools/translate", { text: s.trIn, src, dst }); s.trOut = d.text; draw(); }
+    catch (e) { ctx.toast(e.message); tg.disabled = false; tg.textContent = "🔤 अनुवाद करो"; }
+  };
+  const tc = $("#tr-copy", r); if (tc) tc.onclick = async () => { try { await navigator.clipboard.writeText(s.trOut || ""); ctx.toast("Copy हो गया"); } catch { ctx.toast("Copy नहीं हुआ — text चुनकर Ctrl+C"); } };
   const go = $("#ait-go", r);
   if (go) go.onclick = async () => {
     let path, body;
@@ -376,7 +392,7 @@ function poll() {
 export async function mount(root, ctx) {
   css();
   A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
-    chT: "BarChart", chTheme: "dark", chSize: "16:9", chDur: 6, ch: { template: "BarChart", theme: "dark", size: "16:9", duration: 6, accent: "#f5a524", font: "Mukta", sort: false } } };
+    trDir: "en-hi", trIn: "", trOut: "", chT: "BarChart", chTheme: "dark", chSize: "16:9", chDur: 6, ch: { template: "BarChart", theme: "dark", size: "16:9", duration: 6, accent: "#f5a524", font: "Mukta", sort: false } } };
   chartFill("BarChart");
   root.innerHTML = `<p class="hint">लोड हो रहा है…</p>`;
   const [st, lib, lot, cat] = await Promise.all([ctx.api("GET", "/aitools"), ctx.api("GET", "/library").catch(() => []),

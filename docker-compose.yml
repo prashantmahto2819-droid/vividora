@@ -10,6 +10,7 @@ services:
         WITH_OPENCLIP: ${WITH_OPENCLIP:-0}      # 1 = also install OpenCLIP (match clips by looking, on this server) — docs/openclip.md
         WITH_STEMS: ${WITH_STEMS:-0}            # 1 = also install Demucs (आवाज़ और music अलग, on this server, +2 GB) — docs/stems.md
         WITH_BLENDER: ${WITH_BLENDER:-1}        # 0 = skip Blender (🧊 Blender 3D renders, ~1 GB) — docs/blender.md
+        WITH_INDICTRANS: ${WITH_INDICTRANS:-0}  # 1 = IndicTrans2 हिंदी↔English अनुवाद इसी server पर (+2–3 GB) — docs/ai-tools.md
         WITH_MANIM: ${WITH_MANIM:-1}            # 0 = skip Manim (🪄 AI Tools → 📊 animated charts)
         WITH_ENHANCE: ${WITH_ENHANCE:-1}        # 0 = skip Real-ESRGAN / RIFE (🪄 AI Tools video HD / slow-mo) — docs/ai-tools.md
     image: vividora/server

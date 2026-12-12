@@ -82,6 +82,7 @@ async def state(request: Request, user: dict):
     return ok({"photo": {"models": photoai.status(), "labels": photoai.LABELS},
                "video": enhance.status(), "ops": enhance.OPS,
                "cloud": {"ready": cloudgpu.ready(), "lipsync_usd": meter.price("lipsync"), "image3d_usd": meter.price("image3d_cloud")},
+               "translate": {"indictrans": __import__("vividora.engine.indictrans", fromlist=["x"]).available()},
                "charts": {"ok": _manim_ok(), "templates": __import__("vividora.engine.manimgen", fromlist=["x"]).TEMPLATES},
                "jobs": [_view(j) for j in jobs]})
 
@@ -240,6 +241,27 @@ async def chart(request: Request, user: dict):
     return _queue(user, "manim", spec)
 
 
+@require("editor")
+async def translate(request: Request, user: dict):
+    """IndicTrans2 on this CPU (optional install) — {text, src: en|hi, dst: hi|en} → {text}."""
+    rate_limit(request, "translate", 20, 10)
+    from starlette.concurrency import run_in_threadpool
+    from ..engine import indictrans
+    b = await body(request)
+    src, dst = str(b.get("src") or "en"), str(b.get("dst") or "hi")
+    text = str(b.get("text") or "").strip()
+    if not text or len(text) > 4000:
+        raise ApiError(422, "4000 अक्षर तक का text लिखें")
+    if not indictrans.available():
+        raise ApiError(422, "IndicTrans2 इस server पर नहीं है — .env में WITH_INDICTRANS=1 करके update करें")
+    parts = [p for p in re.split(r"(?<=[.!?।])\s+|\n+", text) if p.strip()][:60]
+    try:
+        out = await run_in_threadpool(indictrans.translate, parts, src, dst)
+    except ValueError as e:
+        raise ApiError(422, str(e))
+    return ok({"text": " ".join(out), "engine": "IndicTrans2"})
+
+
 @require("viewer")
 async def job_state(request: Request, user: dict):
     j = db.get("jobs", request.path_params["job_id"])
@@ -258,6 +280,7 @@ routes = [
     Route("/aitools/image3d", image3d, methods=["POST"]),
     Route("/aitools/jobs/{job_id}", job_state),
     Route("/aitools/chart", chart, methods=["POST"]),
+    Route("/aitools/translate", translate, methods=["POST"]),
     Route("/aitools/lottie", lottie_list),
     Route("/aitools/lottie", lottie_render, methods=["POST"]),
     Route("/aitools/lottie/starter/{key}", lottie_starter),

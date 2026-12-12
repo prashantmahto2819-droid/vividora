@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 
 from . import llm
@@ -113,7 +114,13 @@ def _line(group: list[tuple[float, float, str]]) -> dict:
 
 
 def translate(lines: list[dict], src: str, dst: str) -> list[dict]:
-    """ONE JSON call for all lines (llm.ask_json caches on disk — the same dub twice costs nothing)."""
+    """ONE JSON call for all lines (llm.ask_json caches on disk — the same dub twice costs nothing).
+    TRANSLATE_ENGINE=indictrans (or no LLM key but IndicTrans2 installed) → IndicTrans2 on this CPU, free."""
+    from . import indictrans
+    eng = (os.getenv("TRANSLATE_ENGINE") or "auto").lower()
+    if (eng == "indictrans" or (eng == "auto" and not llm.available())) and indictrans.available():
+        got = indictrans.translate([ln["text"] for ln in lines], src, dst)
+        return [{**ln, "text": t, "source": ln["text"]} for ln, t in zip(lines, got) if t]
     if not llm.available():
         raise ValueError("Dub के लिए translation चाहिए — server .env में GEMINI_API_KEY (या ANTHROPIC_API_KEY) डालें")
     names = {"hi": "Hindi (Devanagari script, natural spoken Hindi; common English words may stay as they are)",

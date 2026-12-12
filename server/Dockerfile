@@ -91,3 +91,11 @@ RUN if [ "$WITH_STEMS" = "1" ]; then \
       && pip install --no-cache-dir demucs soundfile \
       && python -c "import demucs; print('demucs ok')"; \
     fi
+# Optional: IndicTrans2 (AI4Bharat, MIT) — Hindi ↔ English translation on this CPU (dubbing, AI Tools → अनुवाद).
+# WITH_INDICTRANS=1 in .env; shares PyTorch. Models (~1 GB) download once into the worker's /models volume.
+ARG WITH_INDICTRANS=0
+RUN if [ "$WITH_INDICTRANS" = "1" ]; then \
+      pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+      && pip install --no-cache-dir "transformers>=4.40,<5" sentencepiece sacremoses IndicTransToolkit \
+      && python -c "import transformers, IndicTransToolkit; print('indictrans ok')"; \
+    fi
