@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Video review</title>
+<style>
+:root{--bg:#0e1116;--panel:#161b22;--line:#2a313c;--text:#e8ecf1;--muted:#9aa4b2;--accent:#f5b83d;--ok:#3ecf8e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif}
+header{display:flex;align-items:center;gap:.7rem;padding:.8rem max(4vw,16px);border-bottom:1px solid var(--line)}
+header b{font-size:1.05rem}
+header .muted{margin-left:auto}
+.muted{color:var(--muted);font-size:.85rem}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:1rem;padding:1rem max(4vw,16px) 2rem;max-width:1400px;margin:0 auto}
+.stage{background:#000;border-radius:12px;overflow:hidden;display:flex;justify-content:center}
+video{width:100%;max-height:72vh;display:block;background:#000}
+.pins{position:relative;height:22px;margin:.5rem 0 0}
+.pins .bar{position:absolute;left:0;right:0;top:10px;height:3px;background:var(--line);border-radius:3px}
+.pins .now{position:absolute;top:10px;height:3px;background:var(--accent);border-radius:3px;left:0}
+.pins i{position:absolute;top:3px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--accent);border:2px solid var(--bg);cursor:pointer}
+.pins i.done{background:var(--ok)}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;max-height:calc(100vh - 110px)}
+.side h3{margin:0;padding:.8rem 1rem;border-bottom:1px solid var(--line);font-size:1rem;display:flex;justify-content:space-between}
+.list{overflow:auto;flex:1;padding:.4rem .6rem}
+.c{padding:.55rem .5rem;border-radius:8px;cursor:pointer}
+.c:hover{background:#1d2430}
+.c .t{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700;margin-right:.4rem}
+.c.done .t{color:var(--ok)}
+.c .who{font-weight:600}
+.c p{margin:.15rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.empty{padding:1.2rem .6rem;color:var(--muted)}
+form{border-top:1px solid var(--line);padding:.8rem;display:grid;gap:.5rem}
+input,textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:.55rem .65rem;font:inherit;font-size:16px}
+textarea{min-height:76px;resize:vertical}
+.row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+button,.btn{background:var(--accent);color:#1a1200;border:0;border-radius:8px;padding:.6rem 1rem;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
+button.quiet,.btn.quiet{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:500}
+button:disabled{opacity:.5}
+.at{font-variant-numeric:tabular-nums}
+.err{padding:3rem max(4vw,16px);text-align:center}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}.side{max-height:none}}
+</style>
+</head>
+<body>
+<header><b id="title">Video review</b><span class="muted" id="sub"></span></header>
+<div id="app"><p class="err muted">Loading…</p></div>
+<script>
+{
+const base = location.pathname.replace(/\/+$/, "");
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const fmt = (t) => { t = Math.max(0, +t || 0); const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${String(s).padStart(2, "0")}`; };
+let info = null, dur = 0;
+const ls = { get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+async function load() {
+  const r = await fetch(base + "/info");
+  if (!r.ok) { const e = await r.json().catch(() => ({})); $("#app").innerHTML = `<p class="err">${esc(e.error || "This review link is no longer active.")}</p>`; return; }
+  info = await r.json(); dur = +info.duration || 0;
+  document.title = `${info.title} · review`; $("#title").textContent = info.title;
+  $("#sub").textContent = info.expires_at ? `link valid till ${new Date(info.expires_at).toLocaleDateString()}` : "";
+  $("#app").innerHTML = `<main>
+    <div><div class="stage"><video id="v" src="${base}/video" controls playsinline preload="metadata"></video></div>
+      <div class="pins" id="pins"><div class="bar"></div><div class="now" id="now"></div></div>
+      <div class="row" style="justify-content:space-between"><span class="muted">Pause where you want a change and write it in the comment box — it is pinned to that moment of the video.</span>
+      ${info.download ? `<a class="btn quiet" href="${base}/video?download=1">Download</a>` : ""}</div></div>
+    <div class="side"><h3><span>Comments</span><span class="muted" id="cnt"></span></h3><div class="list" id="list"></div>
+      <form id="f"><input id="name" placeholder="Your name" maxlength="60" value="${esc(ls.get("vd_review_name"))}">
+        <textarea id="text" placeholder="What should change here?" maxlength="1000"></textarea>
+        <div class="row"><span class="muted">at <b class="at" id="at">0:00</b></span><span style="flex:1"></span><button id="send">Add comment</button></div></form></div></main>`;
+  const v = $("#v");
+  v.addEventListener("loadedmetadata", () => { dur = v.duration || dur; drawPins(); });
+  v.addEventListener("timeupdate", () => { $("#at").textContent = fmt(v.currentTime); if (dur) $("#now").style.width = (v.currentTime / dur * 100) + "%"; });
+  $("#text").addEventListener("focus", () => v.pause());
+  $("#f").addEventListener("submit", send);
+  draw();
+}
+function draw() {
+  const cs = [...info.comments].sort((a, b) => a.t - b.t);
+  $("#cnt").textContent = cs.length ? `${cs.length}` : "";
+  $("#list").innerHTML = cs.length ? cs.map((c) => `<div class="c ${c.done ? "done" : ""}" data-t="${c.t}"><span class="t">${fmt(c.t)}</span><span class="who">${esc(c.name)}</span>${c.done ? ' <span class="muted">✓ fixed</span>' : ""}<p>${esc(c.text)}</p></div>`).join("")
+    : `<p class="empty">No comments yet. Play the video, pause on a moment and write what you would like changed.</p>`;
+  document.querySelectorAll(".c").forEach((el) => el.onclick = () => seek(+el.dataset.t));
+  drawPins();
+}
+function drawPins() {
+  const p = $("#pins"); if (!p || !dur) return;
+  p.querySelectorAll("i").forEach((x) => x.remove());
+  for (const c of info.comments) { const i = document.createElement("i"); i.className = c.done ? "done" : ""; i.style.left = Math.min(100, c.t / dur * 100) + "%"; i.title = `${fmt(c.t)} · ${c.name}: ${c.text}`; i.onclick = () => seek(c.t); p.appendChild(i); }
+}
+function seek(t) { const v = $("#v"); v.currentTime = t; v.pause(); }
+async function send(e) {
+  e.preventDefault();
+  const v = $("#v"), b = $("#send"), text = $("#text").value.trim(), name = $("#name").value.trim();
+  if (!text) { $("#text").focus(); return; }
+  ls.set("vd_review_name", name); b.disabled = true; b.textContent = "Sending…";
+  try {
+    const r = await fetch(base + "/comments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, t: v.currentTime, text }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Could not send");
+    info.comments.push(d.comment); $("#text").value = ""; draw(); b.textContent = "✓ Sent";
+  } catch (err) { b.textContent = "Add comment"; const m = document.createElement("p"); m.className = "muted"; m.textContent = err.message; $("#f").appendChild(m); setTimeout(() => m.remove(), 5000); }
+  setTimeout(() => { b.disabled = false; b.textContent = "Add comment"; }, 1200);
+}
+load();
+}
+</script>
+</body>
+</html>

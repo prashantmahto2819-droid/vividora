@@ -423,7 +423,7 @@ function bindStatic() {
     E.tab = b.dataset.tab; $$(".ed-tabs button", E.root).forEach((x) => x.classList.toggle("on", x === b)); renderPanel(); }));
   const pp = $("#pv-plat", E.root); if (pp) { pp.value = E.pvPlat || "youtube"; pp.onchange = () => { E.pvPlat = pp.value; renderOverlay(); }; }
   $$("#ratio button", E.root).forEach((b) => (b.onclick = () => { E.ratio = b.dataset.r; $$("#ratio button", E.root).forEach((x) => x.classList.toggle("on", x === b)); layoutFrame(); renderOverlay(); }));
-  $("#ed-export", E.root).onclick = () => { const P = E.rs.effects.speaker; if (P?.sig && P.sig !== spkSig() && ((E.rs.effects.fxclips || []).some((c) => c._spk) || (E.rs.effects.broll || []).some((c) => c._spk))) E.ctx.toast("⚠ Speaker close-up लगाने के बाद कट बदले हैं — AI Studio → “दोबारा बैठाओ” दबा लें, नहीं तो कैमरा गलत जगह बदलेगा", 8000); E.exportOpen = true; renderExport(); };
+  $("#ed-export", E.root).onclick = () => { const P = E.rs.effects.speaker; if (P?.sig && P.sig !== spkSig() && ((E.rs.effects.fxclips || []).some((c) => c._spk) || (E.rs.effects.broll || []).some((c) => c._spk))) E.ctx.toast("⚠ Speaker close-up लगाने के बाद कट बदले हैं — AI Studio → “दोबारा बैठाओ” दबा लें, नहीं तो कैमरा गलत जगह बदलेगा", 8000); E.exportOpen = true; E.reviews = null; renderExport(); };
   $("#ed-undo", E.root).onclick = undo; $("#ed-redo", E.root).onclick = redo;
   $("#ed-keys", E.root).onclick = showKeys;
   $("#ed-theme", E.root).onclick = () => showThemes();
@@ -1193,6 +1193,40 @@ function touch() {
   if (now !== E.last) { clearTimeout(E.histT); if (!E.histPending) { E.histPending = E.last; } E.histT = setTimeout(() => { if (E.histPending != null && E.histPending !== snapshot()) { E.hist.push(E.histPending); if (E.hist.length > 60) E.hist.shift(); E.redo = []; updateHistoryButtons(); } E.histPending = null; }, 400); E.last = now; }
   E.dirty = true; E.ver++; $("#ed-save", E.root).textContent = "बदलाव सेव हो रहे…"; clearTimeout(E.saveT); E.saveT = setTimeout(() => save(false), 1500); renderTimeline(); renderOverlay(); }
 // Saves run one after another (never two PATCHes in flight — an older one finishing last would put old edits back).
+// ---- 💬 client review links: the client watches a render without logging in and pins comments to moments of it
+function reviewBoxHtml() {
+  const { esc } = E.ctx; const rv = E.reviews;
+  if (!rv) { loadReviews(); return `<div class="box rvbox" id="rvbox"><b>💬 Client review</b> <span class="small muted">…</span></div>`; }
+  if (!rv.length) return "";
+  const all = rv.flatMap((r) => (r.comments || []).map((c) => ({ ...c, rid: r.id, label: r.label }))).sort((a, b) => (a.done - b.done) || a.t - b.t);
+  return `<div class="box rvbox" id="rvbox"><div class="row between"><b>💬 Client review</b><button class="btn small quiet" id="rv-refresh">↻ नए comments</button></div>
+    ${rv.map((r) => `<div class="row small rvlink"><span class="grow" style="flex:1;min-width:0">🔗 ${esc(r.label)} · ${(r.comments || []).length} comments${r.open ? ` · <strong>${r.open} बाकी</strong>` : ""} · ${new Date(r.expires_at).toLocaleDateString()} तक</span><button class="btn small quiet" data-rvcopy="${r.id}">Copy link</button><a class="btn small quiet" href="${esc(r.url)}" target="_blank" rel="noopener">खोलें</a>${E.canEdit ? `<button class="btn small quiet danger" data-rvdel="${r.id}" title="link बंद करें">✕</button>` : ""}</div>`).join("")}
+    ${all.length ? `<ul class="rvlist">${all.map((c) => `<li class="${c.done ? "done" : ""}"><button class="btn small quiet" data-rvgo="${c.t}" title="वहाँ जाएँ">${fmtT(c.t)}</button><div class="grow" style="flex:1;min-width:0"><strong class="small">${esc(c.name)}</strong> <span class="small muted">· ${esc(c.label)}</span><div class="small" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.text)}</div></div>${E.canEdit ? `<button class="btn small quiet" data-rvmk="${c.rid}:${c.id}" title="timeline पर to-do marker">📍</button><button class="btn small ${c.done ? "quiet" : ""}" data-rvdone="${c.rid}:${c.id}:${c.done ? 0 : 1}">${c.done ? "↺" : "✓ हो गया"}</button>` : ""}</li>`).join("")}</ul>` : `<p class="small muted">अभी कोई comment नहीं — link client को भेजें।</p>`}</div>`;
+}
+async function loadReviews(force) {
+  if (!E || (E.rvLoading && !force)) return; E.rvLoading = true;
+  try { const d = await E.ctx.api("GET", `/projects/${E.pid}/reviews`); if (!E) return; E.reviews = d.reviews || []; if (E.exportOpen) renderExport(); }
+  catch { if (E) E.reviews = []; } finally { if (E) E.rvLoading = false; }
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } }
+function bindReview(m) {
+  const { api, toast } = E.ctx;
+  $$("[data-rvnew]", m).forEach((b) => (b.onclick = async () => { b.disabled = true;
+    try { const d = await api("POST", `/projects/${E.pid}/reviews`, { asset_id: b.dataset.rvnew, days: 14 }); E.reviews = [...(E.reviews || []), d.review];
+      const okc = await copyText(d.review.url); toast(okc ? "🔗 Review link copy हो गया — client को WhatsApp / mail करें (14 दिन चलेगा)" : "🔗 Review link बना — नीचे “Copy link” दबाएँ", 6000); renderExport(); }
+    catch (e) { toast(e.message); b.disabled = false; } }));
+  $$("[data-rvcopy]", m).forEach((b) => (b.onclick = async () => { const r = (E.reviews || []).find((x) => x.id === b.dataset.rvcopy); if (r && await copyText(r.url)) toast("link copy हो गया"); else if (r) prompt("यह link copy करें", r.url); }));
+  $$("[data-rvdel]", m).forEach((b) => (b.onclick = async () => { if (!confirm("यह review link बंद करें? client अब नहीं खोल पाएगा (comments भी हट जाएँगे)।")) return;
+    try { await api("DELETE", `/projects/${E.pid}/reviews/${b.dataset.rvdel}`); E.reviews = E.reviews.filter((x) => x.id !== b.dataset.rvdel); renderExport(); } catch (e) { toast(e.message); } }));
+  $$("[data-rvgo]", m).forEach((b) => (b.onclick = () => { E.exportOpen = false; renderExport(); seek(srcOf(+b.dataset.rvgo)); }));
+  $$("[data-rvdone]", m).forEach((b) => (b.onclick = async () => { const [rid, cid, d] = b.dataset.rvdone.split(":");
+    try { await api("PATCH", `/projects/${E.pid}/reviews/${rid}/comments/${cid}`, { done: d === "1" }); const c = (E.reviews.find((x) => x.id === rid)?.comments || []).find((x) => x.id === cid); if (c) c.done = d === "1"; renderExport(); } catch (e) { toast(e.message); } }));
+  $$("[data-rvmk]", m).forEach((b) => (b.onclick = () => { const [rid, cid] = b.dataset.rvmk.split(":"); const c = (E.reviews.find((x) => x.id === rid)?.comments || []).find((x) => x.id === cid); if (!c) return;
+    E.rs.markers = Array.isArray(E.rs.markers) ? E.rs.markers : []; if (E.rs.markers.some((x) => x.rv === cid)) return toast("यह marker पहले से है");
+    E.rs.markers.push({ id: "m" + uid().slice(0, 6), t: c.t, label: `💬 ${c.name}: ${c.text}`.slice(0, 120), kind: "todo", color: "#f97316", rv: cid }); touch(); renderTimeline(); toast("📍 to-do marker लगा"); }));
+  const rf = $("#rv-refresh", m); if (rf) rf.onclick = () => loadReviews(true);
+}
+
 // ---- 🌐 bilingual captions: the transcript translated once (server: LLM or IndicTrans2), kept in effects.sub2 on the
 // source timeline, so it follows every later cut; the render puts it under the spoken-language captions.
 const SUB2_LANGS = [["en", "English"], ["hi", "हिन्दी"], ["bn", "বাংলা"], ["mr", "मराठी"], ["gu", "ગુજરાતી"], ["pa", "ਪੰਜਾਬੀ"], ["ta", "தமிழ்"], ["te", "తెలుగు"], ["kn", "ಕನ್ನಡ"], ["ml", "മലയാളം"], ["ur", "اردو"], ["es", "Español"], ["ar", "العربية"]];
@@ -3708,8 +3742,9 @@ function renderExport(fromPoll) {
     ${exportAdvHtml().split("\u0000")[1]}`}
     ${job ? `<div class="box" style="background:var(--blue-bg,#e8f0fe);color:var(--blue-fg,#1a73e8);padding:0.5rem 1rem;border-radius:8px;margin:0.5rem 0"><div class="row between"><span>⏳ Render चल रहा है — editing जारी रखें</span>${E.canEdit ? `<button class="btn small quiet" data-jcancel="${job.id}">✕ रद्द</button>` : ""}</div><div class="progress" style="margin-top:0.3rem"><i id="exp-job-bar" style="width:${job.progress || 0}%"></i></div><p class="small muted" id="exp-job-sub">${esc(jobSub(job))}</p></div>` : ""}
     ${outs.length ? `<h3>तैयार वीडियो</h3><div class="outputs">${outs.map((a) => { const pl = S.presets?.platforms.find((x) => x.id === a.label); const srt = p.assets.find((s) => s.kind === "subtitle" && s.label === a.label);
-      return `<div class="output ${a.meta.height > a.meta.width ? "vertical" : ""}"><video src="${a.url}" controls playsinline preload="metadata"></video><div class="row between"><b>${esc(a.label?.startsWith("short-") ? (a.meta.title || a.label) : pl ? pl.label : a.label)}</b><span class="muted small">${fmt(a.meta.duration)}${a.meta.height ? ` · ${a.meta.height > a.meta.width ? a.meta.width : a.meta.height}p` : ""}${a.meta.codec && a.meta.codec !== "h264" ? ` · ${a.meta.codec.toUpperCase()}` : ""}${a.size ? ` · ${mb(a.size)}` : ""}</span></div>${sigBadge(a)}<div class="row"><a class="btn small" href="${a.url}&download=1">download</a>${srt ? `<a class="btn quiet small" href="${srt.url}&download=1">SRT</a>` : ""}${p.status === "approved" && E.canEdit && (E.conns?.connections || []).length ? `<button class="btn small primary" data-pub="${a.id}">Publish</button>` : ""}</div>
+      return `<div class="output ${a.meta.height > a.meta.width ? "vertical" : ""}"><video src="${a.url}" controls playsinline preload="metadata"></video><div class="row between"><b>${esc(a.label?.startsWith("short-") ? (a.meta.title || a.label) : pl ? pl.label : a.label)}</b><span class="muted small">${fmt(a.meta.duration)}${a.meta.height ? ` · ${a.meta.height > a.meta.width ? a.meta.width : a.meta.height}p` : ""}${a.meta.codec && a.meta.codec !== "h264" ? ` · ${a.meta.codec.toUpperCase()}` : ""}${a.size ? ` · ${mb(a.size)}` : ""}</span></div>${sigBadge(a)}<div class="row"><a class="btn small" href="${a.url}&download=1">download</a>${srt ? `<a class="btn quiet small" href="${srt.url}&download=1">SRT</a>` : ""}${p.status === "approved" && E.canEdit && (E.conns?.connections || []).length ? `<button class="btn small primary" data-pub="${a.id}">Publish</button>` : ""}${E.canEdit ? `<button class="btn small quiet" data-rvnew="${a.id}" title="client को link भेजें — बिना login देखे और समय पर comment करे">🔗 Review link</button>` : ""}</div>
         ${(E.pubs || []).filter((x) => x.asset_id === a.id).map((x) => `<div class="small pubrow ${x.status}">${PLAT[x.platform] || x.platform}: ${x.status === "done" ? `<a href="${x.url}" target="_blank" rel="noopener">${esc(x.url || "हो गया")}</a>` : x.status === "failed" ? `<span class="muted">असफल — ${esc((x.error || "").slice(0, 120))}</span>` : "upload हो रहा…"}</div>`).join("")}</div>`; }).join("")}</div>` : ""}
+    ${reviewBoxHtml()}
     ${(p.meta?.publish_plan || []).length && !E.pubFor ? `<div class="box" id="pplan"><div class="row between"><h3 style="margin:0">✈ Autopilot publish plan</h3>${p.status === "approved" && E.canEdit ? `<button class="btn primary small" id="pplan-go">सब publish करें</button>` : `<span class="small muted">${p.status === "approved" ? "" : "मंज़ूरी के बाद"}</span>`}</div>
       <div class="irow"><button class="btn small" id="pplan-slots" ${E.canEdit ? "" : "disabled"}>⏱ posting slots से समय भरें</button><button class="btn small quiet" id="pplan-now" ${E.canEdit ? "" : "disabled"}>सब अभी</button><span class="small muted">slots: Settings → Schedule</span></div>
       <ul class="plist">${p.meta.publish_plan.map((it, i) => `<li><input type="checkbox" data-pp="${i}" ${it.selected !== false ? "checked" : ""}><div class="grow" style="min-width:0"><b class="small">${PLAT[it.platform]} · ${esc(it.label)}</b><br><input class="small" data-ppt="${i}" value="${esc(it.title)}" style="width:100%"><label class="small muted">कब: <input type="datetime-local" data-ppw="${i}" value="${it.when ? toLocalInput(it.when) : ""}"> <span>${it.when ? "" : "(अभी)"}</span></label><details class="small"><summary class="muted">description / tags बदलें</summary><textarea class="small" data-ppd="${i}" rows="4" style="width:100%">${esc(it.description || "")}</textarea><input class="small" data-ppg="${i}" value="${esc((it.tags || []).join(", "))}" placeholder="tags, comma से" style="width:100%"></details></div></li>`).join("")}</ul>
@@ -3722,6 +3757,7 @@ function renderExport(fromPoll) {
   $$("[data-jcancel]", m).forEach((b) => (b.onclick = () => cancelJob(b.dataset.jcancel, b)));
   $$("[data-pub]", m).forEach((b) => (b.onclick = () => { const a = p.assets.find((x) => x.id === b.dataset.pub); E.pubFor = { asset: a, title: "", description: "", tags: "", conn: "", privacy: "private", when: "" }; renderExport(); $("#pubform", m)?.scrollIntoView({ behavior: "smooth" }); }));
   bindPublishForm(m);
+  bindReview(m);
   const pfr = $("#pf-run", m); if (pfr) pfr.onclick = async () => { await flush(); try { E.pf = await api("GET", `/projects/${E.pid}/preflight?presets=${encodeURIComponent((E.rs.presets || []).join(","))}`); $("#pf-list", m).innerHTML = pfHtml(); bindPf(m); } catch (e) { toast(e.message); } };
   if (!E.pf && pfr) pfr.click(); else bindPf(m);
   for (const [id, now] of [["#pplan-slots", false], ["#pplan-now", true]]) { const b = $(id, m); if (b) b.onclick = async () => { try { const r = await api("POST", `/projects/${E.pid}/publish-plan/schedule`, { now }); p.meta.publish_plan = r.items; renderExport(); toast(now ? "सब तुरंत publish होंगे" : "समय भरे गए — बदल सकते हैं"); } catch (e) { toast(e.message); } }; }

@@ -737,3 +737,7 @@ svg.kfcurve.thumb { width: 40px !important; height: 30px !important; margin-left
 .tlmodal { max-width: 560px; }
 .tllist li { display: flex; align-items: center; gap: .35rem; padding: .45rem .4rem; }
 .tllist li.sel { background: rgba(245,179,1,.08); border-radius: 8px; }
+.rvbox { margin: .6rem 0; } .rvbox .rvlink { gap: .4rem; margin-top: .4rem; align-items: center; }
+.rvlist { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .35rem; }
+.rvlist li { display: flex; gap: .5rem; align-items: flex-start; padding: .4rem; border-radius: 8px; background: var(--ed-panel-2, rgba(255,255,255,.04)); }
+.rvlist li.done { opacity: .6; } .rvlist li .btn { flex: none; }

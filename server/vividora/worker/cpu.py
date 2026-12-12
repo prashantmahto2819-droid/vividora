@@ -234,7 +234,7 @@ def _montage_quality(preset: dict, quality: str | None, size: str | None = None)
     return preset, env
 
 
-HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems", "blender3d", "enhance"}
+HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems", "blender3d", "enhance", "audiogram"}
 
 
 def _x264_preset(p: dict) -> str | None:
@@ -522,6 +522,33 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             out = cloudgpu.image_to_3d(img, tmp / "t3d", resolution=int(pl.get("resolution") or 1024), on_progress=prog)
             up = client.upload(job["id"], out, "cloudai", "model")
             return {"op": "image3d", "files": [{"kind": "cloudai", "path": up["path"], "mime": "model/gltf-binary"}]}
+
+        if kind == "audiogram":
+            # podcast / voice / song → video with a live waveform, cover, title and (optional) captions (engine/audiogram)
+            from ..engine import audiogram as AG
+            pl = job["payload"] or {}
+            prog = _progress(client, job["id"])
+            prog(0.02, "files ला रहे हैं")
+            aud = client.download_library(pl["library_id"], tmp / "src" / ("a" + (pl.get("ext") or ".mp3")))
+            img = client.download_library(pl["image_id"], tmp / "src" / ("i" + (pl.get("image_ext") or ".jpg"))) if pl.get("image_id") else None
+            words, warn = [], None
+            if pl.get("captions"):
+                try:
+                    from .transcribe import transcribe_file
+                    from ..engine.autocut import words_of
+                    st = float(pl.get("start") or 0)
+                    tr = transcribe_file(aud, language=pl.get("language") or "hi", window=(st, st + float(pl.get("seconds") or AG.MAX_SECONDS)),
+                                         on_progress=lambda f, m: prog(0.05 + f * 0.35, "captions: " + m))
+                    words = words_of(tr)
+                except Exception as e:  # noqa: BLE001 — captions are a bonus; the audiogram still gets made
+                    warn = f"captions नहीं बने ({str(e)[:120]})"
+            r = AG.render(aud, tmp / "ag", image=img, title=pl.get("title") or "", subtitle=pl.get("subtitle") or "", size=pl.get("size") or "9:16",
+                          style=pl.get("style") or "bars", color=pl.get("color") or "#f5b83d", bg=pl.get("bg") or "#101418",
+                          start=float(pl.get("start") or 0), seconds=float(pl["seconds"]) if pl.get("seconds") else None, words=words,
+                          on_progress=lambda f, m: prog(0.4 + f * 0.58, m))
+            up = client.upload(job["id"], r["file"], "audiogram", "audiogram")
+            return {"w": r["w"], "h": r["h"], "duration": r["duration"], "captions": len(words), "warning": warn,
+                    "files": [{"kind": "audiogram", "path": up["path"], "mime": "video/mp4"}]}
 
         if kind == "lottie":
             # Lottie → transparent webm (engine/lottie: lottie-web in headless Chromium), texts / font / colour customised
@@ -1004,7 +1031,7 @@ def main() -> None:
     from ..engine import blender3d as _b3
     if _b3.available()["ok"]:
         kinds.append("blender3d")  # only a worker that has Blender takes the 3D renders
-    kinds += ["photoai", "enhance", "scenes", "lottie"]
+    kinds += ["photoai", "enhance", "scenes", "lottie", "audiogram"]
     from ..engine import manimgen as _mg
     if _mg.available()["ok"]:
         kinds.append("manim")

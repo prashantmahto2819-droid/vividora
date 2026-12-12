@@ -653,6 +653,25 @@ def after_job(c, job: dict, result: dict) -> None:
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 
+    elif kind == "audiogram":
+        f = next((x for x in (result.get("files") or []) if x.get("kind") == "audiogram"), None)
+        if f and f.get("path"):
+            from .api.library import _probe_meta
+            pl = job.get("payload") or {}
+            src_item = db.get("library", pl.get("library_id") or "") or {}
+            src = storage.abs_path(f["path"])
+            item_id = db.new_id()
+            rel = str(Path(f"ws_{project['workspace_id']}") / "library" / "broll" / f"{item_id[:8]}_audiogram.mp4")
+            dst = storage.ensure_parent(rel)
+            shutil.move(str(src), str(dst))
+            name = "🎧 " + (pl.get("title") or (src_item.get("name") or "audio").rsplit(".", 1)[0]).replace("|", " ")[:100]
+            db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": "broll", "name": name[:120], "path": rel,
+                                     "size": dst.stat().st_size, "mime": "video/mp4", "meta": _probe_meta(dst, "broll"),
+                                     "created_by": pl.get("user_id"), "created_at": db.now(), "tags": "audiogram,podcast", "source": "audiogram",
+                                     "license": src_item.get("license") or "own", "scope": src_item.get("scope") or "ws"})
+            db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
+        return
+
     elif kind == "cloudai":
         f = next((x for x in (result.get("files") or []) if x.get("kind") == "cloudai"), None)
         if f and f.get("path"):
@@ -711,19 +730,19 @@ def after_job(c, job: dict, result: dict) -> None:
             pl = job.get("payload") or {}
             src_item = db.get("library", pl.get("library_id") or "") or {}
             src = storage.abs_path(f["path"])
-            lib_kind = "image" if kind == "photoai" else "broll"
+            lib_kind = "image" if kind == "photoai" else ("sticker" if (pl := job.get("payload") or {}).get("op") == "gif" else "broll")
             item_id = db.new_id()
             rel = str(Path(f"ws_{project['workspace_id']}") / "library" / lib_kind / f"{item_id[:8]}_{storage.safe_name(src.name)}")
             dst = storage.ensure_parent(rel)
             shutil.move(str(src), str(dst))
             op = pl.get("op") or kind
             label = {"cutout": "बिना background", "erase": "साफ़ किया", "upscale": f"{pl.get('scale') or 2}× बड़ा",
-                     "smooth": "smooth 60fps", "slowmo": f"{pl.get('factor') or 2}× slow-mo"}.get(op, op)
+                     "smooth": "smooth 60fps", "slowmo": f"{pl.get('factor') or 2}× slow-mo", "gif": "GIF"}.get(op, op)
             if kind == "enhance" and op == "upscale":
                 label = f"HD {result.get('width')}×{result.get('height')}"
             base = (src_item.get("name") or "file").rsplit(".", 1)[0][:90]
-            meta = {**(_probe_meta(dst, lib_kind) if kind == "enhance" else {}), kind: {"op": op, "engine": result.get("engine"), "from": pl.get("library_id")}}
-            if kind == "photoai":
+            meta = {**(_probe_meta(dst, lib_kind) if kind == "enhance" and lib_kind == "broll" else {}), kind: {"op": op, "engine": result.get("engine"), "from": pl.get("library_id")}}
+            if kind == "photoai" or lib_kind == "sticker":
                 try:
                     from PIL import Image
                     with Image.open(dst) as im:

@@ -58,7 +58,7 @@ function formHtml() {
   const audios = lib.filter((x) => ["voice", "sfx", "music"].includes(x.kind) && !VIDEO_RE.test(x.name || ""));
   const vid = st.video || {}, ai = vid.video_ai || {};
   const tab = s.tab;
-  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["chart", "📊 Charts"], ["tr", "🔤 अनुवाद"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["chart", "📊 Charts"], ["audiogram", "🎧 Audiogram"], ["tr", "🔤 अनुवाद"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
   if (tab === "photo") return tabs + `
     <div class="sec"><h4>Photo चुनें</h4>${pick(photos, "photo_id", "Library में photo नहीं — Library में upload करें")}</div>
     <div class="sec"><h4>क्या करना है</h4>${chips("pop", [["cutout", "✂ Background हटाओ"], ["erase", "🩹 कुछ मिटाओ"], ["upscale", "🔍 बड़ा / HD करो"]])}
@@ -74,8 +74,22 @@ function formHtml() {
     <div class="sec"><h4>क्या करना है</h4>${chips("vop", Object.entries(st.ops || {}))}
       ${s.vop === "upscale" ? `<div style="margin-top:.45rem">${chips("scale", [[2, "2×"], [4, "4× (4K तक)"]])}</div>` : ""}
       ${s.vop === "slowmo" ? `<div style="margin-top:.45rem">${chips("factor", [[2, "2× धीमा"], [4, "4× धीमा"]])}</div>` : ""}
-      <p class="hint">${(s.vop === "upscale" ? ai.upscale : ai.smooth) ? `✓ AI (${s.vop === "upscale" ? "Real-ESRGAN" : "RIFE"}) GPU पर चलेगा` : `इस server पर GPU (Vulkan) नहीं — ffmpeg का अच्छा तरीका चलेगा (${s.vop === "upscale" ? "Lanczos + sharpen" : "motion-interpolation"})। Windows वाले RX 580 worker पर AI चलता है — docs/ai-tools.md`}</p></div>
+      ${s.vop === "gif" ? `<div class="row" style="margin-top:.45rem;gap:.6rem;flex-wrap:wrap"><label class="small">कहाँ से (सेकंड) <input type="number" id="ait-gs" min="0" step="0.5" value="${s.gifStart}" style="width:6em"></label><label class="small">कितना लंबा <input type="number" id="ait-gd" min="0.5" max="15" step="0.5" value="${s.gifDur}" style="width:5em"> s (15 तक)</label></div>
+        <div style="margin-top:.45rem">${chips("gifW", [[320, "320px (छोटी)"], [480, "480px"], [640, "640px"], [800, "800px"]])}</div><div style="margin-top:.45rem">${chips("gifFps", [[10, "10 fps"], [12, "12 fps"], [15, "15 fps"], [20, "20 fps (smooth, बड़ी file)"]])}</div>
+        <p class="hint">WhatsApp / comments / website के लिए हल्की GIF — इसी clip के रंगों का palette बनता है, इसलिए साफ़ दिखती है। Library में Sticker बनकर आएगी।</p>` : `<p class="hint">${(s.vop === "upscale" ? ai.upscale : ai.smooth) ? `✓ AI (${s.vop === "upscale" ? "Real-ESRGAN" : "RIFE"}) GPU पर चलेगा` : `इस server पर GPU (Vulkan) नहीं — ffmpeg का अच्छा तरीका चलेगा (${s.vop === "upscale" ? "Lanczos + sharpen" : "motion-interpolation"})। Windows वाले RX 580 worker पर AI चलता है — docs/ai-tools.md`}</p>`}</div>
     <div class="row"><button class="btn primary" id="ait-go">▶ चलाओ</button></div>`;
+  if (tab === "audiogram") { const ag = st.audiogram || { sizes: ["9:16", "1:1", "16:9", "4:5"], styles: {} };
+    const src = [...audios, ...videos];
+    return tabs + `<div class="sec"><h4>आवाज़ चुनें <span class="small muted">(podcast, voice-over, गाना — या किसी video की आवाज़)</span></h4>${pick(src, "audio_id", "Library में audio नहीं — Library में upload करें या Voice Studio से बनाएँ")}</div>
+    <div class="sec"><h4>Cover photo <span class="small muted">(न चुनें = रंग + ♪)</span></h4>${pick(photos, "agImg", "Library में photo नहीं")}${s.agImg ? `<button class="btn small quiet" id="ait-agnoimg" style="margin-top:.3rem">photo हटाओ</button>` : ""}</div>
+    <div class="sec"><h4>Text</h4><input id="ait-agt" value="${esc(s.agTitle)}" placeholder="Title — जैसे: मेरा Podcast | Episode 12  (| = नई line)" style="width:100%">
+      <input id="ait-ags" value="${esc(s.agSub)}" placeholder="छोटी line — जैसे: प्रशांत महतो के साथ" style="width:100%;margin-top:.4rem"></div>
+    <div class="sec"><h4>Size</h4>${chips("agSize", ag.sizes.map((x) => [x, { "9:16": "9:16 Reel/Short", "1:1": "1:1 Post", "16:9": "16:9 YouTube", "4:5": "4:5 Feed" }[x] || x]))}
+      <h4 style="margin-top:.6rem">लहर का style</h4>${chips("agStyle", Object.entries(ag.styles))}
+      <div class="row" style="margin-top:.6rem;gap:.8rem;flex-wrap:wrap"><label class="small">लहर का रंग <input type="color" id="ait-agc" value="${s.agColor}"></label>${s.agImg ? "" : `<label class="small">background <input type="color" id="ait-agbg" value="${s.agBg}"></label>`}
+        <label class="small">कहाँ से (सेकंड) <input type="number" id="ait-agst" min="0" step="1" value="${s.agStart}" style="width:6em"></label><label class="small">कितना लंबा <input type="number" id="ait-agd" min="0" step="1" value="${s.agDur}" style="width:6em" placeholder="पूरा"> s</label></div>
+      <label class="chk small" style="margin-top:.5rem"><input type="checkbox" id="ait-agcap" ${s.agCap ? "checked" : ""}> बोले गए शब्द captions में दिखाओ (Whisper — थोड़ा समय ज़्यादा)</label></div>
+    <div class="row"><button class="btn primary" id="ait-go">▶ Audiogram बनाओ</button><span class="small muted">10 मिनट तक · बिना पैसे, इसी server पर</span></div>`; }
   if (tab === "shots") return tabs + `
     <div class="sec"><h4>लंबा video / reel चुनें</h4>${pick(videos, "video_id", "Library में video नहीं")}</div>
     <div class="sec"><h4>Shots</h4><label class="row" style="font-size:.88rem"><input type="checkbox" id="ait-split" ${s.split ? "checked" : ""}> हर shot को अलग B-roll clip बनाओ</label>
@@ -250,7 +264,7 @@ function chartRead() {
 function jobsHtml() {
   const jobs = A.st.jobs || [];
   if (!jobs.length) return `<p class="hint">यहाँ आपके AI काम दिखेंगे। नतीजा Library में नए item की तरह आता है — original वैसा ही रहता है।</p>`;
-  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", lipsync: "👄 Lip-sync", extend: "⏩ Extend", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
+  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", audiogram: "🎧 Audiogram", gif: "🎞 GIF", lipsync: "👄 Lip-sync", extend: "⏩ Extend", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
   return jobs.map((j) => {
     const run = j.status === "queued" || j.status === "running";
     const res = (j.items || []).map((it) => it.kind === "image" ? `<a href="${it.url}" target="_blank"><img src="${it.url}" alt=""></a>` : it.kind === "3d_model" ? `<a class="btn small" href="#/blender3d">🧊 ${esc(it.name)}</a>` : `<video src="${it.url}" controls muted playsinline preload="metadata"></video>`).join("");
@@ -330,6 +344,10 @@ function bind() {
     } catch (e) { ctx.toast(e.message); }
   };
   const ti = $("#tr-in", r); if (ti) ti.oninput = () => { s.trIn = ti.value; };
+  const bindIn = (sel, key, ev = "oninput", get = (el) => el.value) => { const el = $(sel, r); if (el) el[ev] = () => { s[key] = get(el); }; };
+  bindIn("#ait-gs", "gifStart"); bindIn("#ait-gd", "gifDur"); bindIn("#ait-agt", "agTitle"); bindIn("#ait-ags", "agSub"); bindIn("#ait-agc", "agColor"); bindIn("#ait-agbg", "agBg");
+  bindIn("#ait-agst", "agStart"); bindIn("#ait-agd", "agDur"); bindIn("#ait-agcap", "agCap", "onchange", (el) => el.checked);
+  const ni = $("#ait-agnoimg", r); if (ni) ni.onclick = () => { s.agImg = ""; draw(); };
   const ep = $("#ait-extp", r); if (ep) ep.oninput = () => { s.extPrompt = ep.value; };
   const ej = $("#ait-extjoin", r); if (ej) ej.onchange = () => { s.extJoin = ej.checked; };
   const tg = $("#tr-go", r);
@@ -349,7 +367,10 @@ function bind() {
       path = "/aitools/photo"; body = { library_id: s.photo_id, op: s.pop, model: s.model, scale: +s.scale, bg: s.bgOn ? s.bg : "", mask: s.pop === "erase" ? s.mask : undefined };
     } else if (s.tab === "video") {
       if (!s.video_id) return ctx.toast("video चुनें");
-      path = "/aitools/video"; body = { library_id: s.video_id, op: s.vop, scale: +s.scale, factor: +s.factor };
+      path = "/aitools/video"; body = { library_id: s.video_id, op: s.vop, scale: +s.scale, factor: +s.factor, gif_start: +s.gifStart || 0, gif_seconds: +s.gifDur || 4, gif_width: +s.gifW, gif_fps: +s.gifFps };
+    } else if (s.tab === "audiogram") {
+      if (!s.audio_id) return ctx.toast("आवाज़ (audio) चुनें");
+      path = "/aitools/audiogram"; body = { library_id: s.audio_id, image_id: s.agImg || null, title: s.agTitle, subtitle: s.agSub, size: s.agSize, style: s.agStyle, color: s.agColor, bg: s.agBg, start: +s.agStart || 0, seconds: +s.agDur || null, captions: s.agCap };
     } else if (s.tab === "shots") {
       if (!s.video_id) return ctx.toast("video चुनें");
       path = "/aitools/scenes"; body = { library_id: s.video_id, split: s.split };
@@ -401,7 +422,7 @@ function poll() {
 
 export async function mount(root, ctx) {
   css();
-  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
+  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", gifStart: 0, gifDur: 4, gifW: 480, gifFps: 12, agImg: "", agTitle: "", agSub: "", agSize: "9:16", agStyle: "bars", agColor: "#f5b83d", agBg: "#101418", agStart: 0, agDur: "", agCap: false, split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
     trDir: "en-hi", trIn: "", trOut: "", chT: "BarChart", chTheme: "dark", chSize: "16:9", chDur: 6, ch: { template: "BarChart", theme: "dark", size: "16:9", duration: 6, accent: "#f5a524", font: "Mukta", sort: false } } };
   chartFill("BarChart");
   root.innerHTML = `<p class="hint">लोड हो रहा है…</p>`;

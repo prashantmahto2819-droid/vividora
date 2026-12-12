@@ -948,7 +948,7 @@ function outputsSection(p, canEdit) {
     <div class="outputs">${outs.map((a) => { const pl = S.presets?.platforms.find((x) => x.id === a.label); const srt = p.assets.find((s) => s.kind === "subtitle" && s.label === a.label); const stale = a.meta?.edit_sig && p.edit_sig && a.meta.edit_sig !== p.edit_sig;
       return `<div class="output ${a.meta.height > a.meta.width ? "vertical" : ""} ${stale ? "stale" : ""}"><video src="${a.url}" controls playsinline preload="metadata"></video>
         <div class="row between" style="margin-top:.4rem"><b>${esc(pl ? pl.label : a.label)}</b><span class="muted small">${fmt(a.meta.duration)} · ${gb(a.size)}</span></div>${stale ? `<div class="small stalebadge">⚠ पुराना — बदलाव के बाद दोबारा render करें</div>` : ""}
-        <div class="row"><a class="btn small" href="${a.url}&download=1">Download</a>${srt ? `<a class="btn quiet small" href="${srt.url}&download=1">SRT</a>` : ""}</div></div>`; }).join("")}</div>
+        <div class="row"><a class="btn small" href="${a.url}&download=1">Download</a>${srt ? `<a class="btn quiet small" href="${srt.url}&download=1">SRT</a>` : ""}${canEdit ? `<button class="btn quiet small" data-review="${a.id}" title="client को link भेजें — बिना login देखे और समय पर comment करे">🔗 Review link</button>` : ""}</div></div>`; }).join("")}</div>
     ${p.status === "review_output" && S.user.role !== "admin" ? `<p class="muted small" style="margin-top:.75rem">मंज़ूरी admin देंगे।</p>` : ""}</div>`;
 }
 
@@ -956,6 +956,11 @@ function bindProject(p) {
   const title = $("#title");
   if (title && title.isContentEditable) title.onblur = async () => { const t = title.textContent.trim(); if (t && t !== p.title) { await api("PATCH", `/projects/${p.id}`, { title: t }); toast("नाम बदल दिया"); load().then(render); } };
   const del = $("#del"); if (del) del.onclick = () => deleteProject(p, () => go("/projects"));
+  document.querySelectorAll("[data-review]").forEach((b) => (b.onclick = async () => { b.disabled = true;
+    try { const d = await api("POST", `/projects/${p.id}/reviews`, { asset_id: b.dataset.review, days: 14 });
+      let copied = false; try { await navigator.clipboard.writeText(d.review.url); copied = true; } catch {}
+      if (copied) toast("🔗 Review link copy हो गया — client को भेजें। Comments editor के Export में दिखेंगे।", 6000); else prompt("यह link client को भेजें", d.review.url); }
+    catch (e) { toast(e.message); } b.disabled = false; }));
   document.querySelectorAll("[data-jcancel]").forEach((b) => (b.onclick = async () => { if (!confirm("यह काम रद्द करें?")) return; b.disabled = true;
     try { await api("POST", `/projects/${p.id}/jobs/${b.dataset.jcancel}/cancel`); toast("रद्द किया"); load().then(render); } catch (e) { toast(e.message); b.disabled = false; } }));
   const apr = $("#ap-resume"); if (apr) apr.onclick = async () => { apr.disabled = true; try { const r = await api("POST", `/projects/${p.id}/autopilot/resume`); toast(`✈ Autopilot step ${r.step || ""} से फिर चला`); load().then(render); } catch (e) { toast(e.message); apr.disabled = false; } };

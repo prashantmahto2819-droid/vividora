@@ -195,7 +195,9 @@ def create_app() -> Starlette:
     api_routes += teams_api.routes
     api_routes += providers_api.routes
     api_routes += keys_api.routes + sfx_api.routes + documentary_api.routes + visuals_api.routes + v1_api.routes  # API keys + public /api/v1 integration API (n8n, Zapier, your own apps)
-    routes = [Mount("/api", routes=api_routes), *publish.public_routes]
+    from .api import review_api
+    api_routes += review_api.routes  # client review links (comments pinned to the video's moments)
+    routes = [Mount("/api", routes=api_routes), *publish.public_routes, *review_api.public_routes]
     if (settings.web_dist / "assets").exists():
         routes.append(Mount("/assets", StaticFiles(directory=settings.web_dist / "assets"), name="assets"))
         for extra in ("manifest.webmanifest", "sw.js", "icon.svg", "icon-192.png", "icon-512.png"):

@@ -21,7 +21,7 @@ from .. import db, queue, service
 from ..engine import cloudgpu, enhance, photoai
 from .deps import ApiError, body, ok, rate_limit, require
 
-KINDS = ("photoai", "enhance", "scenes", "cloudai", "lottie", "manim")
+KINDS = ("photoai", "enhance", "scenes", "cloudai", "lottie", "manim", "audiogram")
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 
 
@@ -83,6 +83,8 @@ async def state(request: Request, user: dict):
                "video": enhance.status(), "ops": enhance.OPS,
                "cloud": {"ready": cloudgpu.ready(), "lipsync_usd": meter.price("lipsync"), "image3d_usd": meter.price("image3d_cloud"),
                          "extend_usd": round((meter.price("ai_video") or 0.04) * 5, 2)},
+               "audiogram": {"sizes": list(__import__("vividora.engine.audiogram", fromlist=["x"]).SIZES),
+                             "styles": __import__("vividora.engine.audiogram", fromlist=["x"]).STYLES},
                "translate": {"indictrans": __import__("vividora.engine.indictrans", fromlist=["x"]).available()},
                "charts": {"ok": _manim_ok(), "templates": __import__("vividora.engine.manimgen", fromlist=["x"]).TEMPLATES},
                "jobs": [_view(j) for j in jobs]})
@@ -120,8 +122,42 @@ async def video(request: Request, user: dict):
     dur = float((it.get("meta") or {}).get("duration") or 0)
     if dur > 600:
         raise ApiError(422, "10 मिनट तक के video — पहले ✂ Scenes से छोटा करें")
+    gif = {}
+    if op == "gif":
+        try:
+            gif = {"gif_start": max(0.0, float(b.get("gif_start") or 0)), "gif_seconds": max(0.5, min(15.0, float(b.get("gif_seconds") or 4))),
+                   "gif_width": int(b.get("gif_width") or 480) if int(b.get("gif_width") or 480) in (320, 480, 640, 800) else 480,
+                   "gif_fps": int(b.get("gif_fps") or 12) if int(b.get("gif_fps") or 12) in (8, 10, 12, 15, 20) else 12}
+        except (TypeError, ValueError):
+            raise ApiError(422, "GIF की settings सही नहीं") from None
     return _queue(user, "enhance", {"library_id": it["id"], "op": op, "ext": _ext(it), "scale": 4 if int(b.get("scale") or 2) >= 4 else 2,
-                                    "factor": 4 if int(b.get("factor") or 2) >= 4 else 2})
+                                    "factor": 4 if int(b.get("factor") or 2) >= 4 else 2, **gif})
+
+
+@require("editor")
+async def audiogram(request: Request, user: dict):
+    """Podcast / voice / song (or a video's sound) → a video with a live waveform, cover photo, title and captions."""
+    from ..engine import audiogram as AG
+    rate_limit(request, "aitools", 30, 15)
+    b = await body(request)
+    a = _item(user, b.get("library_id"), ("voice", "music", "sfx", "broll"), "कोई audio (या video) चुनें")
+    img = _item(user, b.get("image_id"), ("image", "logo", "sticker"), "cover के लिए photo चुनें") if b.get("image_id") else None
+    dur = float((a.get("meta") or {}).get("duration") or 0)
+    try:
+        start = max(0.0, float(b.get("start") or 0))
+        secs = float(b.get("seconds") or 0) or None
+    except (TypeError, ValueError):
+        raise ApiError(422, "शुरुआत / लंबाई सही नहीं") from None
+    if secs is not None:
+        secs = max(1.0, min(AG.MAX_SECONDS, secs))
+    elif dur > AG.MAX_SECONDS:
+        secs = float(AG.MAX_SECONDS)
+    col = lambda v, d: v if isinstance(v, str) and len(v) == 7 and v.startswith("#") else d  # noqa: E731
+    return _queue(user, "audiogram", {"library_id": a["id"], "ext": _ext(a), "image_id": img["id"] if img else None, "image_ext": _ext(img) if img else None,
+                                      "title": str(b.get("title") or "")[:120], "subtitle": str(b.get("subtitle") or "")[:120],
+                                      "size": b.get("size") if b.get("size") in AG.SIZES else "9:16", "style": b.get("style") if b.get("style") in AG.STYLES else "bars",
+                                      "color": col(b.get("color"), "#f5b83d"), "bg": col(b.get("bg"), "#101418"), "start": start, "seconds": secs,
+                                      "captions": bool(b.get("captions")), "language": b.get("language") if b.get("language") in ("hi", "en") else "hi"})
 
 
 @require("editor")
@@ -291,6 +327,7 @@ routes = [
     Route("/aitools/scenes", scenes, methods=["POST"]),
     Route("/aitools/lipsync", lipsync, methods=["POST"]),
     Route("/aitools/extend", extend, methods=["POST"]),
+    Route("/aitools/audiogram", audiogram, methods=["POST"]),
     Route("/aitools/image3d", image3d, methods=["POST"]),
     Route("/aitools/jobs/{job_id}", job_state),
     Route("/aitools/chart", chart, methods=["POST"]),

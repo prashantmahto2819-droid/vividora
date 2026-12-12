@@ -82,7 +82,7 @@ def wait(api: Api, jid: str, timeout=600) -> dict:
         if j["status"] in ("done", "failed"):
             return j
         time.sleep(0.7)
-    raise AssertionError("timeout " + jid)
+    raise AssertionError(f"timeout {jid} {j}")
 
 
 def main() -> None:
@@ -143,7 +143,7 @@ def main() -> None:
         from vividora.worker import client as wclient, cpu
         cl = wclient.ApiClient(base, env["WORKER_TOKEN"], "ait-test")
         from vividora.engine import manimgen as _mg
-        kinds = ["photoai", "enhance", "scenes", "cloudai", "lottie"] + (["manim"] if _mg.available()["ok"] else [])
+        kinds = ["photoai", "enhance", "scenes", "cloudai", "lottie", "audiogram"] + (["manim"] if _mg.available()["ok"] else [])
         threading.Thread(target=wclient.run_loop, args=(cl, kinds, cpu.handle), kwargs={"poll": 0.4}, daemon=True).start()
 
         mask = Image.new("L", (640, 420), 0)
@@ -161,6 +161,9 @@ def main() -> None:
             "lipsync": api("POST", "/aitools/lipsync", {"library_id": clip["id"], "audio_id": voice["id"]}, expect=201)["job"],
             "image3d": api("POST", "/aitools/image3d", {"library_id": photo["id"]}, expect=201)["job"],
             "extend": api("POST", "/aitools/extend", {"library_id": clip["id"], "prompt": "camera pushes in"}, expect=201)["job"],
+            "gif": api("POST", "/aitools/video", {"library_id": clip["id"], "op": "gif", "gif_start": 0.5, "gif_seconds": 1.5, "gif_width": 320, "gif_fps": 10}, expect=201)["job"],
+            "audiogram": api("POST", "/aitools/audiogram", {"library_id": voice["id"], "image_id": photo["id"], "title": "मेरा Podcast | Ep 1",
+                                                            "subtitle": "प्रशांत", "size": "1:1", "style": "bars", "seconds": 2}, expect=201)["job"],
         }
         lot = api("GET", "/aitools/lottie", expect=200)
         assert len(lot["starter"]) >= 12 and any(x["key"] == "lower-third" and len(x["texts"]) == 2 for x in lot["starter"])
@@ -225,6 +228,13 @@ def main() -> None:
         assert models == {"fal-ai/latentsync", "fal-ai/trellis-2", "fal-ai/wan/v2.2-a14b/image-to-video"}, models
         wb = next(b for m, b in Fal.seen if "/wan/" in m)
         assert wb["image_url"].startswith("data:image/png;base64,") and wb["prompt"] == "camera pushes in"
+        gi = done["gif"]["items"][0]
+        assert gi["kind"] == "sticker" and gi["name"].endswith("GIF"), gi
+        with Image.open(path_of(gi)) as g:
+            assert g.format == "GIF" and g.size[0] == 320 and getattr(g, "n_frames", 1) >= 12, (g.format, g.size, getattr(g, "n_frames", 1))
+        ag = done["audiogram"]["items"][0]
+        agp = enhance.probe(path_of(ag))
+        assert ag["kind"] == "broll" and ag["name"].startswith("🎧") and (agp["w"], agp["h"]) == (1080, 1080) and 1.8 < agp["dur"] < 2.3 and agp["audio"], (ag, agp)
         ex_it = done["extend"]["items"][0]
         ex = enhance.probe(path_of(ex_it))
         src_d = enhance.probe(path_of(clip))["dur"]

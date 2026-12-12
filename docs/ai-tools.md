@@ -10,6 +10,8 @@ Menu → Design · आवाज़ · 3D → **AI Tools** (`#/aitools`). Library
 | 📷 Photo | 🔍 2× / 4× बड़ा | Real-ESRGAN (BSD-3) — Vulkan न हो तो Lanczos + sharpen | CPU / GPU |
 | 🎬 Video | HD (2× / 4×, 4K तक) | Real-ESRGAN ncnn-Vulkan — नहीं तो ffmpeg (denoise + Lanczos + sharpen) | GPU (RX 580 भी) / CPU |
 | 🎬 Video | Smooth 60fps, Slow-motion 2×/4× | RIFE v4.6 ncnn-Vulkan (MIT) — नहीं तो ffmpeg motion-interpolation | GPU / CPU |
+| 🎬 Video | 🎞 GIF बनाओ — clip का कोई भी हिस्सा (15 s तक), 320–800 px, 10–20 fps; इसी clip का palette, Library में Sticker | ffmpeg palettegen | CPU |
+| 🎧 Audiogram | Podcast / voice-over / गाना → video: cover photo (गोल कोने, पीछे blur), title + छोटी line (हिंदी भी), चलती लहर (bar / wave / पतली / pixel), progress bar, चाहें तो बोले गए शब्दों के captions; 9:16 · 1:1 · 16:9 · 4:5, 10 मिनट तक | ffmpeg + libass (+ Whisper captions) | CPU, मुफ़्त |
 | ✂ Shots | लंबे video / reel के हर camera-cut को अलग B-roll clip | PySceneDetect (BSD-3) | CPU |
 | ✨ Lottie | Animated stickers / buttons / नाम पट्टी → पारदर्शी video (webm); text (हिंदी भी), font, रंग, size, कितनी बार, speed बदलें | lottie-web (MIT) + हमारा अपना 14 animations का pack; अपनी .json / .lottie भी upload | CPU |
 | 📊 Charts | Animated bar / line chart, बड़ी संख्या (counter), timeline, A vs B, donut, steps — हिंदी/English, भारतीय गिनती (1,00,000), 16:9 / 9:16 / 1:1, dark / light / पारदर्शी | Manim Community (MIT) | CPU |
@@ -26,6 +28,10 @@ Models पहली बार इस्तेमाल पर अपने-आ�
 LottieFiles से free animation (.json / .lottie) download करके "अपना Lottie" से upload करें — उसका भी text / रंग बदलता है।
 
 ## बदले / सुधरे हिस्से
+- **🔗 Client review link (Frame.io जैसा):** Editor → Export → तैयार video के नीचे "🔗 Review link" (या project page पर)। Link client को
+  WhatsApp / mail करें — वह **बिना login** video देखता है, जहाँ बदलाव चाहिए वहाँ रोककर comment लिखता है (comment उसी पल पर pin)।
+  Comments Export के "💬 Client review" में आते हैं: समय पर क्लिक = वहाँ जाएँ, 📍 = timeline पर to-do marker, ✓ हो गया।
+  Link 14 दिन चलता है, ✕ से तुरंत बंद। Download तभी जब आप चालू करें। (public link के लिए `.env` में `PUBLIC_URL` भरा हो।)
 - **Timeline Editor (`#/timeline`):** menu से सीधे खाली timeline — videos / photos (computer से या Library से) क्रम में डालो, कोई auto-cut नहीं,
   editor खुलते ही Media tab। Editor के अंदर भी computer से file खींचकर छोड़ो → मुख्य timeline या overlay (audio → music / sfx)।
 - **🖥 Screen recording (Record page):** 📷 Camera · 🖥 Screen · 🖥+📷 दोनों (Loom जैसा — screen के कोने में गोल camera)।

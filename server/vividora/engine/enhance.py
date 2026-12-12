@@ -22,7 +22,18 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-OPS = {"upscale": "HD बनाओ (upscale)", "smooth": "Smooth 60fps", "slowmo": "Slow-motion"}
+OPS = {"upscale": "HD बनाओ (upscale)", "smooth": "Smooth 60fps", "slowmo": "Slow-motion", "gif": "GIF बनाओ"}
+
+
+def make_gif(src: Path, out: Path, *, start: float = 0.0, seconds: float = 4.0, width: int = 480, fps: int = 12) -> Path:
+    """Video → a small, good-looking GIF: one palette made for this clip (palettegen), light dithering, loops forever."""
+    vf = f"fps={fps},scale={width}:-2:flags=lanczos"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{seconds:.3f}", "-i", str(src), "-filter_complex",
+                    f"[0:v]{vf},split[a][b];[a]palettegen=max_colors=192:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
+                    "-loop", "0", str(out)], check=True)
+    if not out.exists() or out.stat().st_size < 100:
+        raise ValueError("GIF नहीं बना")
+    return out
 
 
 def _bin(env: str, name: str) -> str | None:
@@ -117,13 +128,20 @@ def _encode(frames: str, fps: float, src: Path | None, out: Path, *, audio: bool
     _run(cmd, "encode")
 
 
-def process(src: Path, work: Path, op: str, *, scale: int = 2, factor: int = 2, on_progress=None) -> dict:
+def process(src: Path, work: Path, op: str, *, scale: int = 2, factor: int = 2, on_progress=None, gif: dict | None = None) -> dict:
     """op: upscale | smooth | slowmo → {"file", "engine", "width", "height", "fps"}"""
     prog = on_progress or (lambda f, m: None)
     work.mkdir(parents=True, exist_ok=True)
     info = probe(src)
     if not info["w"]:
         raise ValueError("यह video नहीं पढ़ा गया")
+    if op == "gif":
+        o = make_gif(src, work / f"{src.stem[:50]}.gif", start=float(gif.get("gif_start") or 0), seconds=float(gif.get("gif_seconds") or 4),
+                     width=int(gif.get("gif_width") or 480), fps=int(gif.get("gif_fps") or 12))
+        from PIL import Image
+        with Image.open(o) as im:
+            gw, gh = im.size
+        return {"file": o, "engine": "ffmpeg palette", "width": gw, "height": gh, "fps": int(gif.get("gif_fps") or 12)}
     out = work / f"{src.stem[:50]}_{op}.mp4"
     use_ai = ai_ok("esrgan" if op == "upscale" else "rife")
     scale = 4 if scale >= 4 else 2
@@ -215,11 +233,12 @@ def handle_job(client, job: dict, tmp: Path, on_progress=None) -> dict:
     prog(0.01, "file ला रहे हैं")
     src = client.download_library(pl["library_id"], tmp / "src" / ("in" + (pl.get("ext") or ".mp4")))
     t0 = time.time()
-    r = process(src, tmp / "enh", pl.get("op") or "upscale", scale=int(pl.get("scale") or 2), factor=int(pl.get("factor") or 2), on_progress=prog)
+    r = process(src, tmp / "enh", pl.get("op") or "upscale", scale=int(pl.get("scale") or 2), factor=int(pl.get("factor") or 2), on_progress=prog,
+                gif={k: v for k, v in pl.items() if k.startswith("gif_")})
     prog(0.99, "upload")
     up = client.upload(job["id"], r["file"], "enhance", pl.get("op") or "enhance")
     return {"engine": r["engine"], "width": r["width"], "height": r["height"], "fps": r["fps"], "seconds": round(time.time() - t0),
-            "files": [{"kind": "enhance", "path": up["path"], "mime": "video/mp4"}]}
+            "files": [{"kind": "enhance", "path": up["path"], "mime": "image/gif" if pl.get("op") == "gif" else "video/mp4"}]}
 
 
 # 8×8 grey PNG for the device check
