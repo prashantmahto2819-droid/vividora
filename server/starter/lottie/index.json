@@ -1,0 +1,142 @@
+[
+ {
+  "key": "subscribe",
+  "label": "Subscribe बटन (click)",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 90,
+  "texts": [
+   "SUBSCRIBE",
+   "SUBSCRIBED"
+  ]
+ },
+ {
+  "key": "like",
+  "label": "Like ❤ pop",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 60,
+  "texts": []
+ },
+ {
+  "key": "bell",
+  "label": "घंटी 🔔",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 60,
+  "texts": []
+ },
+ {
+  "key": "arrow-down",
+  "label": "तीर ↓",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 45,
+  "texts": []
+ },
+ {
+  "key": "arrow-right",
+  "label": "तीर →",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 45,
+  "texts": []
+ },
+ {
+  "key": "check",
+  "label": "✓ हो गया",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 60,
+  "texts": []
+ },
+ {
+  "key": "confetti",
+  "label": "Confetti 🎉",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 75,
+  "texts": []
+ },
+ {
+  "key": "lower-third",
+  "label": "नाम पट्टी (lower-third)",
+  "w": 1280,
+  "h": 720,
+  "fps": 30,
+  "frames": 120,
+  "texts": [
+   "Prashant Mahto",
+   "Founder · Vivid Brandify"
+  ]
+ },
+ {
+  "key": "pin",
+  "label": "Location 📍",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 60,
+  "texts": []
+ },
+ {
+  "key": "underline",
+  "label": "Underline swoosh",
+  "w": 512,
+  "h": 160,
+  "fps": 30,
+  "frames": 50,
+  "texts": []
+ },
+ {
+  "key": "sparkle",
+  "label": "चमक ✨",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 48,
+  "texts": []
+ },
+ {
+  "key": "live",
+  "label": "LIVE badge",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 60,
+  "texts": [
+   "LIVE"
+  ]
+ },
+ {
+  "key": "countdown",
+  "label": "3-2-1 countdown",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 90,
+  "texts": [
+   "3",
+   "2",
+   "1"
+  ]
+ },
+ {
+  "key": "hindi-badge",
+  "label": "हिंदी badge",
+  "w": 512,
+  "h": 512,
+  "fps": 30,
+  "frames": 90,
+  "texts": [
+   "नया वीडियो"
+  ]
+ }
+]
