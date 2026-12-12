@@ -625,6 +625,37 @@ def after_job(c, job: dict, result: dict) -> None:
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 
+    elif kind == "blender3d":
+        # a Blender render: the video (or photo) goes to the Library — B-roll (alpha webm overlays like the 3D characters) or image
+        files = result.get("files") or []
+        f = next((x for x in files if x.get("kind") == "blender3d"), None)
+        if f and f.get("path"):
+            from .api.library import _probe_meta
+            pl = job.get("payload") or {}
+            src = storage.abs_path(f["path"])
+            still = bool(result.get("still"))
+            lib_kind = "image" if still else "broll"
+            item_id = db.new_id()
+            rel = str(Path(f"ws_{project['workspace_id']}") / "library" / lib_kind / f"{item_id[:8]}_{storage.safe_name(src.name)}")
+            dst = storage.ensure_parent(rel)
+            shutil.move(str(src), str(dst))
+            thumb = None
+            pf = next((x for x in files if x.get("kind") == "blender3d_poster"), None)
+            if pf and pf.get("path"):
+                trel = str(Path(f"ws_{project['workspace_id']}") / "library" / lib_kind / f"{item_id[:8]}_poster.png")
+                shutil.move(str(storage.abs_path(pf["path"])), str(storage.ensure_parent(trel)))
+                thumb = trel
+            meta = {**(_probe_meta(dst, lib_kind) if not still else {"width": result.get("width"), "height": result.get("height")}),
+                    "blender3d": {k: pl.get(k) for k in ("mode", "text", "font", "material", "anim", "bg", "engine", "quality", "w", "h", "fps", "duration")},
+                    "alpha": bool(result.get("alpha")), **({"thumb": thumb} if thumb else {})}
+            name = ("3D · " + (pl.get("name") or "Blender")) + ("" if still else (" (पारदर्शी)" if result.get("alpha") else ""))
+            item = {"id": item_id, "workspace_id": project["workspace_id"], "kind": lib_kind, "name": name[:120], "path": rel,
+                    "size": dst.stat().st_size, "mime": storage.guess_mime(rel), "meta": meta, "created_by": pl.get("user_id"),
+                    "created_at": db.now(), "tags": "3d,blender," + str(pl.get("mode") or "text"), "source": "blender3d", "license": "own"}
+            db.insert(c, "library", item)
+            db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
+        return
+
     elif kind == "storyboard3d":
         # the rendered explainer becomes a new project: recording = the mp4, transcript = the script (no Whisper needed)
         f = next((x for x in (result.get("files") or []) if x.get("kind") == "storyboard3d"), None)

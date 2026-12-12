@@ -170,6 +170,8 @@ def create_app() -> Starlette:
     api_routes += chars_api.routes  # Character Studio (2D rigs, scenes, storyboards → explainer)
     from .api import chars3d_api
     api_routes += chars3d_api.routes  # 3D Studio: procedural characters, scenes, lip-sync, explainers
+    from .api import blender_api
+    api_routes += blender_api.routes  # Blender 3D: ray-traced 3D titles, logos, model showcases
     from .api import copilot_api
     api_routes += copilot_api.routes  # Channel Copilot: hook scores, weekly audit, comment drafts
     from .api import ytshorts_api

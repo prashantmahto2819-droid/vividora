@@ -17,6 +17,19 @@ RUN pip install --no-cache-dir elevenlabs google-cloud-texttospeech
 # 3D Studio renders three.js scenes in headless Chromium (software GL) — playwright brings the browser + its libs
 RUN pip install --no-cache-dir playwright==1.56.0 && playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 ENV CHARS3D_PAGE_URL=http://api:8000/assets/3d.html
+# Blender (GPL, free) for 🧊 Blender 3D — ray-traced 3D titles, logos and model showcases (docs/blender.md).
+# WITH_BLENDER=0 in .env skips it (~1 GB). Runs on the CPU (Cycles / Eevee), no GPU needed.
+ARG WITH_BLENDER=1
+ARG BLENDER_VERSION=4.2.3
+RUN if [ "$WITH_BLENDER" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends xz-utils libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 \
+        libxkbcommon0 libsm6 libice6 libgl1 libegl1 libgomp1 \
+      && rm -rf /var/lib/apt/lists/* \
+      && curl -fsSL "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
+         | tar -xJ -C /opt \
+      && ln -s /opt/blender-${BLENDER_VERSION}-linux-x64/blender /usr/local/bin/blender \
+      && blender --version | head -1; \
+    fi
 
 COPY vividora ./vividora
 COPY presets ./presets

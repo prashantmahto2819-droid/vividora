@@ -23,7 +23,7 @@ from starlette.responses import FileResponse
 from starlette.routing import Route
 
 from .. import db
-from .deps import ApiError, ok, rate_limit, require
+from .deps import ApiError, ok, rate_limit, require, require_worker
 
 FONTS_DIR = Path(__file__).resolve().parents[2] / "fonts"
 _FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(ttf|otf)$")
@@ -306,7 +306,16 @@ async def kalakar_job(request: Request, user: dict):
     return ok({k: v for k, v in job.items() if k != "user"})
 
 
+@require_worker
+async def worker_kalakar_files(request: Request):
+    """The worker container has no /media: it copies the on-demand Kalakar fonts it needs (libass, Blender)."""
+    d = gen_dir()
+    return ok({"files": [{"name": f.name, "size": f.stat().st_size} for f in sorted(d.glob("*.ttf"))] if d.is_dir() else [],
+               "catalog": gen_catalog()})
+
+
 routes = [
+    Route("/worker/fonts/kalakar", worker_kalakar_files),
     Route("/fonts/catalog", font_catalog),
     Route("/fonts/f/{name}", font_file),
     Route("/fonts/translit", font_translit),

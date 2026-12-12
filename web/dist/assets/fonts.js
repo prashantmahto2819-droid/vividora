@@ -444,7 +444,7 @@ async function renderVarThumbs() {
   }
 }
 // ⚡ Quick Calligraphy: a pleasing mix in one click — like a calligrapher would decorate the line
-function quickCalligraphy(text, seed) {
+export function quickCalligraphy(text, seed) {
   let x = seed * 9301 + 49297; const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
   const pick = (a) => a[Math.floor(rnd() * a.length)];
   return text.split("\n").map((line) => {

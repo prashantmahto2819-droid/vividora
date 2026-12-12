@@ -234,7 +234,7 @@ def _montage_quality(preset: dict, quality: str | None, size: str | None = None)
     return preset, env
 
 
-HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems"}
+HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems", "blender3d"}
 
 
 def _x264_preset(p: dict) -> str | None:
@@ -259,6 +259,13 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
     with tempfile.TemporaryDirectory(prefix="vividora_") as td:
         tmp = Path(td)
         kind = job["kind"]
+        if kind in ("render", "montage", "yt_shorts", "explainer", "blender3d"):
+            # Kalakar fonts built on demand live in the API's media folder — bring them here so captions / 3D text find them
+            try:
+                from ..config import settings
+                client.sync_kalakar_fonts(Path(settings.media_root) / "fonts_kalakar")
+            except Exception as e:  # noqa: BLE001
+                log.warning("kalakar font sync: %s", e)
 
         if kind == "prepare":
             prog = _progress(client, job["id"])
@@ -452,6 +459,43 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             up = client.upload(job["id"], r["file"], "storyboard3d", "explainer")
             return {"duration": r["duration"], "scenes": r["scenes"], "transcript": r["transcript"],
                     "files": [{"kind": "storyboard3d", "path": up["path"], "mime": "video/mp4"}]}
+
+        if kind == "blender3d":
+            # Blender 3D: text / logo / model → ray-traced frames (engine/blender3d) → mp4, alpha webm or png
+            import time as _t
+            from ..engine import blender3d as b3
+            pl = dict(job["payload"] or {})
+            prog = _progress(client, job["id"])
+            t0 = _t.time()
+            prog(0.01, "आकार बना रहे हैं")
+            spec = {k: v for k, v in pl.items() if k not in ("text", "font", "font_file", "font_library_id", "logo_library_id",
+                                                              "model_library_id", "bg_library_id", "own_colors", "user_id", "name", "model_ext")}
+            if pl.get("mode") == "text":
+                if pl.get("font_library_id"):
+                    font = client.download_library(pl["font_library_id"], tmp / "font" / "font.ttf")
+                else:
+                    from ..api import fonts_api
+                    font = fonts_api.font_path(pl.get("font_file") or "")
+                    if not font:
+                        from ..config import settings
+                        cand = Path(settings.media_root) / "fonts_kalakar" / str(pl.get("font_file") or "")
+                        font = cand if cand.is_file() else fonts_api.FONTS_DIR / "VividoraShahi-Regular.ttf"
+                spec["parts"] = b3.text_parts(pl["text"], font)
+            elif pl.get("mode") == "logo":
+                img = client.download_library(pl["logo_library_id"], tmp / "logo" / "logo.img")
+                spec["parts"] = b3.logo_parts(img, own_colors=pl.get("own_colors", True))
+            else:
+                spec["model"] = str(client.download_library(pl["model_library_id"], tmp / "model" / ("model" + (pl.get("model_ext") or ".glb"))))
+            photo = client.download_library(pl["bg_library_id"], tmp / "bg" / "bg.img") if pl.get("bg_library_id") else None
+            r = b3.render(spec, tmp / "b3d", on_progress=prog, photo=photo)
+            prog(0.99, "upload")
+            up = client.upload(job["id"], r["file"], "blender3d", pl.get("name") or "3D")
+            files = [{"kind": "blender3d", "path": up["path"], "mime": "image/png" if r["still"] else ("video/webm" if r["alpha"] else "video/mp4")}]
+            if not r["still"] and r.get("poster"):
+                pu = client.upload(job["id"], r["poster"], "blender3d_poster", "poster")
+                files.append({"kind": "blender3d_poster", "path": pu["path"], "mime": "image/png"})
+            return {k: r[k] for k in ("alpha", "still", "duration", "width", "height", "frames", "engine", "tried")} | {
+                "seconds": round(_t.time() - t0), "files": files}
 
         if kind == "compress":
             from ..engine import compress as cmp
@@ -841,6 +885,9 @@ def main() -> None:
         kinds.append("transcribe")
     if os.getenv("TTS_LOCAL", "").lower() in ("1", "true", "yes"):
         kinds.append("dub")  # AI voice-over on CPU — works, but slow (normally the GPU worker does it)
+    from ..engine import blender3d as _b3
+    if _b3.available()["ok"]:
+        kinds.append("blender3d")  # only a worker that has Blender takes the 3D renders
     # lanes: a "quick" worker only takes the short pipeline steps, so a new upload's transcript / cuts / plan
     # never wait behind a long render running on the "heavy" worker (docker compose --profile quick up -d)
     lane = (os.getenv("WORKER_LANE") or "all").lower()

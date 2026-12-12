@@ -87,6 +87,27 @@ class ApiClient:
             shutil.copyfileobj(r, f, 1024 * 1024)
         return dest
 
+    def sync_kalakar_fonts(self, dest: Path) -> int:
+        """Copy the Kalakar fonts built on demand (they live in the API's media folder) into this worker. Returns how many came."""
+        try:
+            info = self._req("GET", "/worker/fonts/kalakar", timeout=30) or {}
+        except Exception:  # noqa: BLE001 — an older API: bundled fonts still work
+            return 0
+        dest.mkdir(parents=True, exist_ok=True)
+        n = 0
+        for f in info.get("files") or []:
+            name = Path(str(f.get("name") or "")).name
+            out = dest / name
+            if not name.endswith(".ttf") or (out.exists() and out.stat().st_size == f.get("size")):
+                continue
+            with urllib.request.urlopen(f"{self.base}/api/fonts/f/{urllib.request.quote(name)}", timeout=120) as r, open(str(out) + ".part", "wb") as fh:
+                shutil.copyfileobj(r, fh, 1024 * 1024)
+            Path(str(out) + ".part").replace(out)
+            n += 1
+        if info.get("catalog") is not None:
+            (dest / "catalog.json").write_text(json.dumps(info["catalog"], ensure_ascii=False))
+        return n
+
     def upload(self, job_id: str, path: Path, kind: str, label: str | None = None) -> dict:
         q = f"kind={kind}&name={urllib.request.quote(path.name)}"
         if label:
