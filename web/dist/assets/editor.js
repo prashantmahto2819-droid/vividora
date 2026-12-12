@@ -57,6 +57,8 @@ const LOOK_CSS = { none: "", warm: "sepia(.15) saturate(1.1)", cinematic: "contr
   soft: "contrast(.95) saturate(.95) blur(.3px)", bw: "grayscale(1) contrast(1.12)", cool: "hue-rotate(-8deg) saturate(1.02)", vintage: "sepia(.35) contrast(.95)" };
 const LIB_KINDS = [["music", "Music"], ["sfx", "SFX"], ["voice", "Voice-over"], ["broll", "B-roll"], ["image", "Image"], ["sticker", "Sticker"], ["logo", "Logo"], ["frame", "Frame"], ["lut", "LUT"]];
 const uid = () => Math.random().toString(36).slice(2, 10);
+// voice emotions (engine/tts.EMOTIONS)
+const EMOS = [["neutral", "सामान्य"], ["happy", "😊 ख़ुश"], ["excited", "🔥 जोश / excited"], ["sad", "😢 दुखी"], ["angry", "😠 गुस्सा"], ["calm", "😌 शांत"], ["soft", "🤫 धीमी / हल्की"], ["fearful", "😨 डर"], ["surprised", "😲 हैरान"], ["dramatic", "🎭 नाटकीय / story"], ["serious", "📰 गंभीर / news"]];
 
 // ---------- mount / state ----------
 export function mount(root, project, ctx) {
@@ -2659,7 +2661,7 @@ function audioControls(dis) {
 const s3sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function s3State() {
   return (E.s3 = E.s3 || { cat: null, models: null, loading: false, loadErr: "", char: "", anim: "talk1", text: "", voice: "", seconds: 6, cam: "medium", busy: false, msg: "", err: false,
-    vo: { text: "", voice: "", speed: 1, busy: false, msg: "", err: false } });
+    vo: { text: "", voice: "", speed: 1, emotion: "neutral", busy: false, msg: "", err: false } });
 }
 function s3Load(force) {
   const s = s3State(); if (s.loading || (!force && s.cat && s.models)) return; s.loading = true; s.loadErr = ""; const me = E; const { api } = E.ctx;
@@ -2701,6 +2703,8 @@ function s3Html(dis) {
     <div class="box"><b>🎙 Voice-over (TTS)</b>
       ${field("Text (max 4000 अक्षर)", `<textarea id="vo-text" rows="5" maxlength="4000" placeholder="जो बुलवाना है यहाँ लिखें…" ${dis}>${esc(vo.text)}</textarea>`)}
       <div class="irow">${field("आवाज़", `<select id="vo-voice" ${dis}>${vOpts(vo.voice)}</select>`)}${field(`Speed <b id="vo-sp-l">${(+vo.speed).toFixed(2)}×</b>`, `<input type="range" id="vo-speed" min="0.6" max="1.6" step="0.05" value="${vo.speed}" ${dis}>`)}</div>
+      <div class="irow">${field("भाव (emotion)", `<select id="vo-emo" ${dis}>${EMOS.map(([k, l]) => `<option value="${k}" ${vo.emotion === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}</div>
+      <p class="small muted" style="margin:-.2rem 0 .4rem">बीच में भाव बदलना हो तो text में लिखें: <code>[खुश]</code> <code>[दुखी]</code> <code>[गुस्सा]</code> <code>[जोश]</code> <code>[शांत]</code> <code>[धीरे]</code> <code>[डर]</code> <code>[हैरान]</code> <code>[नाटकीय]</code> <code>[गंभीर]</code> · <code>[normal]</code> से वापस। Chatterbox / MiniMax / ElevenLabs आवाज़ें भाव सबसे अच्छा निभाती हैं।</p>
       ${vo.voice === "fal_cb_myvoice" ? myVoiceBox(dis, "vo-myvoice") : ""}
       <button class="btn primary" id="vo-go" ${dl ? "disabled" : ""}>🔊 आवाज़ बनाओ और timeline में लगाओ</button>
       <div class="small ${vo.err ? "err" : "muted"}" id="vo-st" style="margin-top:.4rem;${vo.err ? "color:#ff6b5e" : ""}">${esc(vo.msg)}</div>
@@ -2717,6 +2721,7 @@ function s3Bind(panel) {
   on("#s3-sec", "onchange", (e) => { s.seconds = clamp(+e.target.value || 6, 2, 30); e.target.value = s.seconds; });
   on("#vo-text", "oninput", (e) => { vo.text = e.target.value; });
   on("#vo-voice", "onchange", (e) => { vo.voice = e.target.value; renderPanel(); });
+  on("#vo-emo", "onchange", (e) => { vo.emotion = e.target.value; });
   { const mv2 = $("#vo-myvoice", panel); if (mv2) mv2.onchange = () => myVoiceUpload(mv2); }
   on("#vo-speed", "oninput", (e) => { vo.speed = +e.target.value; const l = $("#vo-sp-l", panel); if (l) l.textContent = vo.speed.toFixed(2) + "×"; });
   on("#s3-glb", "onchange", (e) => s3Import(e.target));
@@ -2784,7 +2789,7 @@ async function voGo() {
   const text = vo.text.trim(); if (!text) return s3Say(vo, "पहले text लिखें", true);
   vo.busy = true; const go = $("#vo-go", E.root); if (go) go.disabled = true; s3Say(vo, "आवाज़ बन रही है… (CPU पर लंबे text में कुछ मिनट लग सकते हैं)");
   try {
-    const r = await api("POST", "/voiceover", { text, speed: vo.speed, ...(vo.voice ? { voice: vo.voice } : {}) }); let item = null, fail = 0;
+    const r = await api("POST", "/voiceover", { text, speed: vo.speed, emotion: vo.emotion || "neutral", ...(vo.voice ? { voice: vo.voice } : {}) }); let item = null, fail = 0;
     for (let i = 0; i < 700 && !item; i++) {
       await s3sleep(2000); if (E !== me) return;
       let j; try { j = await api("GET", "/voiceover/" + r.job_id); fail = 0; } catch (e) { if (e.status === 404 || ++fail > 8) throw e; continue; }
@@ -2811,7 +2816,7 @@ function dubBox(dis, panel) {
   if (panel) {
     const box = $("#dub-box", panel); if (!box) return;
     const q = (s) => $(s, box);
-    const keep = () => { st.mode = q("#dub-mode")?.value || st.mode; st.lang = q("#dub-lang")?.value || st.lang; st.voice = q("#dub-voice")?.value ?? st.voice; st.speed = +(q("#dub-speed")?.value || st.speed); st.script = q("#dub-script")?.value ?? st.script; st.desc = q("#dub-desc")?.value ?? st.desc; st.pitch = +(q("#dub-pitch")?.value ?? st.pitch);
+    const keep = () => { st.mode = q("#dub-mode")?.value || st.mode; st.lang = q("#dub-lang")?.value || st.lang; st.voice = q("#dub-voice")?.value ?? st.voice; st.speed = +(q("#dub-speed")?.value || st.speed); st.script = q("#dub-script")?.value ?? st.script; st.desc = q("#dub-desc")?.value ?? st.desc; st.pitch = +(q("#dub-pitch")?.value ?? st.pitch); st.emotion = q("#dub-emo")?.value || st.emotion || "neutral";
       if (q("#el-stability")) st.el_settings = { stability: +q("#el-stability").value, similarity_boost: +q("#el-similarity").value, style: +q("#el-style").value, use_speaker_boost: q("#el-boost")?.checked !== false }; };
     const pt = q("#dub-pitch"); if (pt) pt.oninput = () => { keep(); q("#dub-pitch-v").textContent = (st.pitch > 0 ? "+" : "") + st.pitch; };
     const fxs = q("#dub-fixes"); if (fxs) fxs.onchange = () => { E.rs.tts_fixes = fxs.value; touch(); };
@@ -2822,7 +2827,7 @@ function dubBox(dis, panel) {
     ["#dub-mode", "#dub-lang"].forEach((s) => { const el = q(s); if (el) el.onchange = () => { keep(); st.voice = ""; renderPanel(); }; });
     const voiceEl = q("#dub-voice"); if (voiceEl) voiceEl.onchange = () => { keep(); st.el_settings = null; renderPanel(); };
     const mv = q("#dub-myvoice"); if (mv) mv.onchange = () => { keep(); myVoiceUpload(mv); };
-    ["#dub-script", "#dub-desc"].forEach((s) => { const el = q(s); if (el) el.oninput = el.onchange = keep; });
+    ["#dub-script", "#dub-desc", "#dub-emo"].forEach((s) => { const el = q(s); if (el) el.oninput = el.onchange = keep; });
     ["#el-stability", "#el-similarity", "#el-style"].forEach((s) => { const el = q(s); if (el) el.oninput = () => { keep(); const ids = { "#el-stability": "el-stab-v", "#el-similarity": "el-sim-v", "#el-style": "el-style-v" }; const lbl = q("#" + ids[s]); if (lbl) lbl.textContent = (+el.value).toFixed(2); }; });
     const elBoost = q("#el-boost"); if (elBoost) elBoost.onchange = keep;
     const moodPresets = { "el-mood-neutral": { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true },
@@ -2872,7 +2877,7 @@ function dubBox(dis, panel) {
       keep(); if (st.mode === "script" && st.script.trim().length < 3) return toast("पहले script लिखें");
       go.disabled = true; go.textContent = st.mode === "dub" ? "translate हो रहा…" : "भेज रहे…";
       try { await flush();
-        const r = await api("POST", `/projects/${E.pid}/dub`, { mode: st.mode, language: st.mode === "revoice" ? null : st.lang, voice: st.voice || null, description: st.desc || null, speed: st.speed, pitch: st.pitch || 0, script: st.mode === "script" ? st.script : "", ...(st.el_settings ? { elevenlabs_settings: st.el_settings } : {}) });
+        const r = await api("POST", `/projects/${E.pid}/dub`, { mode: st.mode, language: st.mode === "revoice" ? null : st.lang, voice: st.voice || null, description: st.desc || null, speed: st.speed, pitch: st.pitch || 0, emotion: st.emotion || "neutral", script: st.mode === "script" ? st.script : "", ...(st.el_settings ? { elevenlabs_settings: st.el_settings } : {}) });
         if (r.missing_cast?.length) toast(`${r.missing_cast.join(", ")} के लिए आवाज़ नहीं चुनी — default आवाज़ लगेगी`);
         E.p.jobs = [{ ...r.job, status: "queued", created_at: new Date().toISOString() }, ...(E.p.jobs || [])];
         toast(`AI voice-over शुरू · ${r.lines} lines${r.translated?.length ? ` · “${r.translated[0].slice(0, 40)}…”` : ""}`); E.ctx.load().catch(() => {});
@@ -2913,8 +2918,9 @@ function dubBox(dis, panel) {
       <div style="margin-top:6px"><b class="small">🎭 Mood presets</b>
       <div class="irow" style="flex-wrap:wrap;gap:4px;margin-top:4px">${[["el-mood-neutral","😐 Neutral"],["el-mood-happy","😊 Happy"],["el-mood-excited","🤩 Excited"],["el-mood-calm","🧘 Calm"],["el-mood-sad","😢 Sad"],["el-mood-angry","😠 Angry"],["el-mood-serious","🎙 Serious"],["el-mood-whisper","🤫 Soft"]].map(([id,lb])=>`<button class="btn small quiet el-mood" id="${id}" ${dis}>${lb}</button>`).join("")}</div></div></div>`; })()}
     <div class="irow">${field(`speed <b id="dub-speed-v">${(+st.speed).toFixed(2)}×</b>`, `<input type="range" id="dub-speed" min="0.8" max="1.25" step="0.05" value="${st.speed}" ${dis}>`)}
-      ${field(`pitch <b id="dub-pitch-v">${st.pitch > 0 ? "+" : ""}${st.pitch || 0}</b> semitone`, `<input type="range" id="dub-pitch" min="-6" max="6" step="1" value="${st.pitch || 0}" ${dis}>`)}</div>
-    <p class="small muted">line में <code>*शब्द*</code> = ज़ोर (धीरे, ऊँचा) · <code>[pause 0.8]</code> = रुकना · script में <code>रोहित: …</code> = उस किरदार की आवाज़</p>
+      ${field(`pitch <b id="dub-pitch-v">${st.pitch > 0 ? "+" : ""}${st.pitch || 0}</b> semitone`, `<input type="range" id="dub-pitch" min="-6" max="6" step="1" value="${st.pitch || 0}" ${dis}>`)}
+      ${field("भाव", `<select id="dub-emo" ${dis}>${EMOS.map(([k, l]) => `<option value="${k}" ${(st.emotion || "neutral") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}</div>
+    <p class="small muted">line में <code>*शब्द*</code> = ज़ोर (धीरे, ऊँचा) · <code>[pause 0.8]</code> = रुकना · <code>[खुश]</code> <code>[दुखी]</code> <code>[गुस्सा]</code> <code>[जोश]</code> … = भाव बदलना · script में <code>रोहित: …</code> = उस किरदार की आवाज़</p>
     ${dubCastHtml(st, voices, dis)}
     <details><summary class="small">उच्चारण सुधार (शब्द = कैसे बोले)</summary><textarea id="dub-fixes" rows="3" placeholder="Vividora = विविडोरा&#10;SEO = एस ई ओ" ${dis}>${esc(E.rs.tts_fixes || "")}</textarea></details>
     <details><summary class="small">अपनी आवाज़ का description (English में, Parler)</summary><input id="dub-desc" value="${esc(st.desc)}" placeholder="Rohit speaks with a deep, confident, warm tone at a moderate pace, very clear audio" ${dis}></details>

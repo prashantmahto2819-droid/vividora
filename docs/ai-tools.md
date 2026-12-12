@@ -62,3 +62,10 @@ Test: `cd server && python3 tests/test_aitools.py` (fal.ai के लिए न�
 ## आगे (GPU आने पर)
 SAM 3 (video में object पकड़ना — fal का mask format जाँचकर), FLUX.1 schnell (local images), Wan 2.2 local —
 RTX 3060 / cloud GPU मिलने पर इसी AI Tools page में जुड़ेंगे।
+
+## 🎭 आवाज़ में भाव (TTS emotions)
+Voice Studio, Editor → 3D & Voice (voice-over) और AI dubbing में **भाव** चुनें: सामान्य · ख़ुश · जोश · दुखी · गुस्सा · शांत ·
+धीमी/हल्की · डर · हैरान · नाटकीय/story · गंभीर/news। बीच में बदलना हो तो text में tag लिखें — `[खुश] आज बड़ी ख़ुशख़बरी है! [दुखी] पर…`
+(`[normal]` से वापस; English नाम भी चलते हैं: `[happy]`, `[sad]`, `[angry]` …)। Captions में tag नहीं दिखते।
+असली अभिनय: fal.ai Chatterbox (exaggeration), RunPod MiniMax (emotion), ElevenLabs (stability/style), Parler (description)।
+Kokoro / VoiceStudio जैसी आवाज़ों में भाव रफ़्तार, सुर और आवाज़ के ज़ोर से आता है (हल्का)।

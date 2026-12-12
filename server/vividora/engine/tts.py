@@ -652,7 +652,8 @@ def speaker_of(line: str) -> tuple[str | None, str]:
     name = (m.group(1) or m.group(2) or "").strip()
     rest = line[m.end():].strip()
     # "Note: this is …" / "http: …" are not speakers — a speaker tag is a short name
-    if not rest or len(name.split()) > 3 or name.lower() in ("http", "https", "note", "नोट"):
+    if not rest or len(name.split()) > 3 or name.lower() in ("http", "https", "note", "नोट") or name.lower() in _EMO_WORDS or name in _EMO_WORDS \
+            or re.match(r"(?i)(?:pause|रुको|ठहरो)\b", name):
         return None, line
     return name, rest
 
@@ -696,6 +697,105 @@ def speakers_in(script: str) -> list[str]:
     return seen
 
 
+# ---- emotions: one for the whole voice-over (voice["emotion"]) and/or inline tags that switch mid-text:
+#   "[खुश] आज बड़ी ख़ुशख़बरी है! [दुखी] पर एक बुरी ख़बर भी…"  — a tag holds until the next one ([normal] goes back).
+# Engines that can act (Chatterbox: exaggeration, MiniMax: emotion, ElevenLabs: stability/style, Parler: the voice
+# description) get the emotion itself; every engine also gets a light prosody touch (pace / pitch / loudness).
+EMOTIONS = {
+    #            label (UI)         chatterbox  minimax     elevenlabs (stab, style)  parler words                                   pace   pitch  dB
+    "neutral":   ("सामान्य",          0.5,  "neutral",   (0.50, 0.00), "",                                                      1.00,  0.0,  0.0),
+    "happy":     ("ख़ुश",             0.8,  "happy",     (0.35, 0.45), "in a happy, cheerful and smiling tone",                  1.05,  0.6,  0.5),
+    "excited":   ("जोश / excited",    1.2,  "happy",     (0.25, 0.70), "in a very excited, energetic and enthusiastic tone",     1.10,  1.0,  1.5),
+    "sad":       ("दुखी",             0.6,  "sad",       (0.45, 0.40), "in a sad, low and emotional tone, slowly",               0.90, -0.8, -1.0),
+    "angry":     ("गुस्सा",            1.3,  "angry",     (0.30, 0.65), "in an angry, intense and forceful tone",                 1.05, -0.3,  2.0),
+    "calm":      ("शांत",             0.3,  "neutral",   (0.75, 0.00), "in a calm, soft and soothing tone, slowly",              0.93, -0.3, -1.0),
+    "soft":      ("धीमी / हल्की",      0.3,  "neutral",   (0.70, 0.10), "softly and gently, almost whispering, close to the mic", 0.92, -0.2, -4.0),
+    "fearful":   ("डर",               0.9,  "fearful",   (0.30, 0.50), "in a scared, nervous and trembling tone",                1.04,  0.8, -0.5),
+    "surprised": ("हैरान",             1.0,  "surprised", (0.30, 0.55), "in a surprised, amazed tone",                            1.03,  1.2,  1.0),
+    "dramatic":  ("नाटकीय / story",   1.5,  "surprised", (0.20, 0.80), "in a dramatic, theatrical storytelling tone with pauses", 0.95,  0.0,  1.0),
+    "serious":   ("गंभीर / news",      0.45, "neutral",   (0.70, 0.15), "in a serious, firm and authoritative tone",              0.97, -0.5,  0.0),
+}
+_EMO_WORDS = {"normal": "neutral", "सामान्य": "neutral", "neutral": "neutral", "khush": "happy", "ख़ुश": "happy", "खुश": "happy",
+              "happy": "happy", "joy": "happy", "जोश": "excited", "excited": "excited", "josh": "excited", "दुखी": "sad", "dukhi": "sad",
+              "sad": "sad", "गुस्सा": "angry", "gussa": "angry", "angry": "angry", "शांत": "calm", "shant": "calm", "calm": "calm",
+              "धीरे": "soft", "धीमी": "soft", "soft": "soft", "whisper": "soft", "डर": "fearful", "dar": "fearful", "fearful": "fearful",
+              "scared": "fearful", "हैरान": "surprised", "hairan": "surprised", "surprised": "surprised", "नाटकीय": "dramatic",
+              "dramatic": "dramatic", "story": "dramatic", "गंभीर": "serious", "serious": "serious", "news": "serious"}
+_EMO_TAG = re.compile(r"\[\s*(" + "|".join(sorted((re.escape(k) for k in _EMO_WORDS), key=len, reverse=True)) + r")\s*\]", re.I)
+
+
+def emotion_id(name: str | None) -> str:
+    n = str(name or "").strip().lower()
+    return n if n in EMOTIONS else _EMO_WORDS.get(n, "neutral")
+
+
+def emotions_json() -> list[dict]:
+    return [{"id": k, "label": v[0]} for k, v in EMOTIONS.items()]
+
+
+def split_emotions(text: str, default: str = "neutral") -> list[tuple[str, str]]:
+    """Text with [खुश] / [sad] … tags → [(emotion, text)]."""
+    out: list[tuple[str, str]] = []
+    cur, pos = emotion_id(default), 0
+    for m in _EMO_TAG.finditer(text):
+        if text[pos:m.start()].strip():
+            out.append((cur, text[pos:m.start()].strip()))
+        cur = _EMO_WORDS.get(m.group(1).lower(), _EMO_WORDS.get(m.group(1), "neutral"))
+        pos = m.end()
+    if text[pos:].strip():
+        out.append((cur, text[pos:].strip()))
+    return out
+
+
+def strip_emotions(text: str) -> str:
+    return re.sub(r"\s{2,}", " ", _EMO_TAG.sub(" ", text)).strip()
+
+
+def emotional_voice(voice: dict, emotion: str) -> tuple[dict, bool]:
+    """→ (voice adjusted for the emotion, engine_acts) — engine_acts: the model itself performs the emotion."""
+    e = EMOTIONS.get(emotion_id(emotion))
+    if not e or emotion_id(emotion) == "neutral" and not voice.get("emotion"):
+        return voice, False
+    _, cb, mm, (stab, style), words, *_ = e
+    eng = voice.get("engine")
+    v = {**voice, "emotion": emotion_id(emotion)}
+    if eng == "fal" and "chatterbox" in str(voice.get("fal_model") or ""):
+        base = float(voice.get("fal_exaggeration") or 0.5)
+        v["fal_exaggeration"] = round(max(0.25, min(2.0, cb * (base / 0.5) ** 0.5)), 2)
+        return v, True
+    if eng == "runpod" and "minimax" in str(voice.get("rp_model") or "minimax"):
+        v["rp_emotion"] = mm
+        return v, True
+    if eng == "elevenlabs":
+        v["elevenlabs_settings"] = {**(voice.get("elevenlabs_settings") or {}), "stability": stab, "style": style}
+        return v, True
+    if eng in (None, "", "parler") and voice.get("description") and words:
+        d = re.sub(r"\s*with an? [a-z-]+(?: [a-z-]+)? tone", "", str(voice["description"]), flags=re.I)
+        v["description"] = d.replace(" speaks ", f" speaks {words}, ", 1) if " speaks " in d else f"{words[0].upper()}{words[1:]}: {d}"
+        return v, True
+    return v, False
+
+
+def prosody_filter(emotion: str, engine_acts: bool) -> str:
+    """Pace / pitch / loudness touch for the emotion (lighter when the model already acts it)."""
+    e = EMOTIONS.get(emotion_id(emotion))
+    if not e or emotion_id(emotion) == "neutral":
+        return ""
+    pace, pitch, db = e[5], e[6], e[7]
+    k = 0.4 if engine_acts else 1.0
+    pace = 1 + (pace - 1) * k
+    pitch = pitch * k
+    parts = []
+    pf = pitch_filter(pitch) if abs(pitch) >= 0.15 else ""
+    if pf:
+        parts.append(pf)
+    if abs(pace - 1) >= 0.01:
+        parts.append(_atempo(pace))
+    if abs(db) >= 0.3:
+        parts.append(f"volume={db:.1f}dB")
+    return ",".join(parts)
+
+
 def parse_pieces(text: str) -> list[dict]:
     """A line → pieces: {text, emph: bool} and {gap: seconds} for `[pause 0.5]` markers; `*word*` = emphasis."""
     out: list[dict] = []
@@ -725,12 +825,12 @@ def _emph_pieces(text: str) -> list[dict]:
 
 def plain_text(text: str) -> str:
     """The line as it will be heard (markers stripped) — for captions."""
-    return re.sub(r"\s{2,}", " ", _EMPH.sub(r"\1", _PAUSE.sub(" ", text))).strip()
+    return re.sub(r"\s{2,}", " ", _EMPH.sub(r"\1", _PAUSE.sub(" ", _EMO_TAG.sub(" ", text)))).strip()
 
 
 def word_times(text: str, start: float, end: float) -> list[dict]:
     """Approximate per-word timing (TTS gives no alignment): spread by character length."""
-    words = [w for w in text.split() if w.strip()]
+    words = [w for w in plain_text(text).split() if w.strip()]
     if not words:
         return []
     weights = [len(w) + 1 for w in words]
@@ -815,7 +915,7 @@ def cache_dir() -> Path | None:
 
 
 def line_key(text: str, voice: dict, lang: str, speed: float, pitch: float, engine: str) -> str:
-    vk = {k: voice.get(k) for k in ("id", "engine", "description", "kokoro_voice", "kokoro_lang", "seed",
+    vk = {k: voice.get(k) for k in ("id", "engine", "description", "kokoro_voice", "kokoro_lang", "seed", "emotion",
                                       "elevenlabs_voice_id", "google_voice_name", "google_language_code") if voice.get(k)}
     raw = json.dumps({"t": text, "v": vk, "l": lang, "s": round(speed, 3), "p": round(float(pitch or 0), 2), "e": engine},
                      sort_keys=True, ensure_ascii=False)
@@ -827,14 +927,22 @@ def synth_text(backend, text: str, voice: dict, lang: str, speed: float, work: P
     `*word*` pieces are spoken a little slower and louder (emphasis); `[pause 0.5]` inserts silence."""
     pcm = bytearray()
     k = 0
-    for piece in parse_pieces(text):
+    pieces = []
+    for emo, seg in split_emotions(text, voice.get("emotion") or "neutral"):
+        ev, acts = emotional_voice(voice, emo)
+        pieces += [{**pc, "voice": ev, "pf": prosody_filter(emo, acts)} for pc in parse_pieces(seg)]
+    for piece in pieces:
         if piece.get("gap"):
             pcm += b"\x00\x00" * int(SR * piece["gap"])
             continue
         for ch in split_sentences(piece["text"]):
-            raw = backend.synth(ch, voice, lang, speed, work / f"{tag}_{k}_raw.wav")
+            raw = backend.synth(ch, piece["voice"], lang, speed, work / f"{tag}_{k}_raw.wav")
             cl = work / f"{tag}_{k}.wav"
             clean_piece(raw, cl)
+            if piece.get("pf"):
+                em0 = work / f"{tag}_{k}_emo.wav"
+                _ff(["-i", str(cl), "-af", piece["pf"], "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", str(em0)])
+                cl = em0
             if piece.get("emph"):
                 em = work / f"{tag}_{k}_em.wav"
                 _ff(["-i", str(cl), "-af", f"{_atempo(0.9)},volume=2.5dB", "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", str(em)])

@@ -41,7 +41,7 @@ async def create_dub(request: Request, user: dict):
     try:
         pl = await run_in_threadpool(dub.plan, p, mode=mode, language=data.get("language"),
                                      script=str(data.get("script") or ""), effects=effects)
-        voice = dub.resolve_voice(data.get("voice"), data.get("description"), pl["language"])
+        voice = dub.resolve_voice(data.get("voice"), data.get("description"), pl["language"], data.get("emotion"))
         if voice.get("fal_clone"):
             from ..engine import tts as _t
             from .library import my_voice_sample

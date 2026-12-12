@@ -54,7 +54,7 @@ def timeline_sig(edl: dict | None, effects: dict | None) -> str:
     return hashlib.sha1(json.dumps(data, sort_keys=True).encode()).hexdigest()[:12]
 
 
-def resolve_voice(voice_id: str | None, description: str | None, lang: str) -> dict:
+def resolve_voice(voice_id: str | None, description: str | None, lang: str, emotion: str | None = None) -> dict:
     """Preset id (or a custom Parler description) → the voice block of the job payload."""
     v = voice_preset(voice_id)
     desc = (description or "").strip()[:600]
@@ -71,6 +71,9 @@ def resolve_voice(voice_id: str | None, description: str | None, lang: str) -> d
         out.update(engine="parler", description=desc, id="custom", label="अपनी आवाज़ (description)")
         out.pop("kokoro_voice", None)
         out.pop("kokoro_lang", None)
+    from .tts import emotion_id
+    if emotion and emotion_id(emotion) != "neutral":
+        out["emotion"] = emotion_id(emotion)
     return out
 
 
@@ -244,7 +247,7 @@ def cast_payload(cast: dict | None, lang: str) -> dict:
         if not name or not isinstance(cfg, dict):
             continue
         try:
-            v = resolve_voice(cfg.get("voice"), cfg.get("description"), lang)
+            v = resolve_voice(cfg.get("voice"), cfg.get("description"), lang, cfg.get("emotion"))
         except ValueError:
             continue
         try:

@@ -45,7 +45,9 @@ export function voiceView() {
       <div class="field"><label>Model</label><select id="vs-model"><option value="">Default</option></select></div>
       <div class="field"><label>Voice</label><select id="vs-voice"><option value="">Default</option></select></div>
       <div class="field"><label>Speed <span id="vs-sp-l" class="small muted">1.0×</span></label><input type="range" id="vs-speed" min="0.6" max="1.6" step="0.05" value="1"></div>
+      <div class="field"><label>भाव (emotion)</label><select id="vs-emo">${[["neutral", "सामान्य"], ["happy", "😊 ख़ुश"], ["excited", "🔥 जोश"], ["sad", "😢 दुखी"], ["angry", "😠 गुस्सा"], ["calm", "😌 शांत"], ["soft", "🤫 धीमी / हल्की"], ["fearful", "😨 डर"], ["surprised", "😲 हैरान"], ["dramatic", "🎭 नाटकीय / story"], ["serious", "📰 गंभीर / news"]].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
     </div>
+    <p class="small muted" style="margin:.2rem 0 .6rem">बीच में भाव बदलें: text में <code>[खुश]</code> <code>[दुखी]</code> <code>[गुस्सा]</code> <code>[जोश]</code> <code>[शांत]</code> <code>[धीरे]</code> <code>[डर]</code> <code>[हैरान]</code> <code>[नाटकीय]</code> <code>[गंभीर]</code> — <code>[normal]</code> से वापस। <code>[pause 1]</code> = रुकना, <code>*शब्द*</code> = ज़ोर। असली अभिनय: fal.ai Chatterbox, RunPod MiniMax, ElevenLabs; बाकी आवाज़ों में रफ़्तार / सुर से भाव।</p>
     <button class="btn primary" id="vs-go">🔊 आवाज़ बनाएँ</button>
     <div class="tl-st" id="vs-st"></div>
   </div><div class="tl-box"><h3 style="margin:0 0 .4rem">नतीजा</h3><div id="vs-out"><p class="small muted">बनी हुई आवाज़ यहाँ सुनें और download करें।</p></div></div></div>`;
@@ -83,8 +85,8 @@ export function voiceBind(c) {
     const src = $("#vs-src").value; const own = !src;
     const btn = $("#vs-go"); btn.disabled = true; st(own ? "आवाज़ बन रही है… (अपने server के CPU पर: पहली बार model खुलने में 1–3 मिनट, फिर हर line 20–60 सेकंड)" : "आवाज़ बन रही है…");
     try {
-      const r0 = await ctx.api("POST", "/voiceover", own ? { text, lang: $("#vs-lang").value, vs_model: $("#vs-model").value || undefined, vs_voice: $("#vs-voice").value || undefined, speed: +$("#vs-speed").value, voice: "vs_multi" }
-        : { text, lang: $("#vs-lang").value, speed: +$("#vs-speed").value, voice: src });
+      const r0 = await ctx.api("POST", "/voiceover", own ? { text, lang: $("#vs-lang").value, vs_model: $("#vs-model").value || undefined, vs_voice: $("#vs-voice").value || undefined, speed: +$("#vs-speed").value, voice: "vs_multi", emotion: $("#vs-emo").value }
+        : { text, lang: $("#vs-lang").value, speed: +$("#vs-speed").value, voice: src, emotion: $("#vs-emo").value });
       let item = null;
       for (let i = 0; i < 400 && !item; i++) {
         if (!$("#vs-st")) return; // left the page

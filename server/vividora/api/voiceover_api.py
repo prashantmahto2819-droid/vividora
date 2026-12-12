@@ -83,6 +83,8 @@ async def create(request: Request, user: dict):
         for k_in, k_out in (("vs_model", "vs_model"), ("vs_voice", "vs_voice")):
             if b.get(k_in):
                 voice[k_out] = str(b[k_in])[:120]
+    if b.get("emotion") and tts.emotion_id(b["emotion"]) != "neutral":
+        voice = {**voice, "emotion": tts.emotion_id(b["emotion"])}   # the whole text; [खुश] … tags inside still switch
     try:
         speed = max(0.5, min(2.0, float(b.get("speed") or 1.0)))
     except (TypeError, ValueError):
@@ -94,7 +96,7 @@ async def create(request: Request, user: dict):
         from ..engine import voicestudio as _vs
         if not _vs.speaks(voice["vs_model"], voice.get("vs_language") or lang):
             raise ApiError(422, _vs.lang_hint(voice["vs_model"], voice.get("vs_language") or lang))
-    name = (str(b.get("name") or "").strip() or "Voice-over · " + text[:30])[:120]
+    name = (str(b.get("name") or "").strip() or "Voice-over · " + tts.plain_text(text)[:30])[:120]
     ws = user["workspace_id"]
     cb = None
     if b.get("callback_url"):
@@ -123,7 +125,14 @@ async def status(request: Request, user: dict):
                "seconds": int((st.get("finished") or time.time()) - st["started"])})
 
 
+@require("viewer")
+async def emotions(request: Request, user: dict):
+    from ..engine import tts
+    return ok({"emotions": tts.emotions_json()})
+
+
 routes = [
+    Route("/voiceover/emotions", emotions),
     Route("/voiceover", create, methods=["POST"]),
     Route("/voiceover/{job_id}", status),
 ]
