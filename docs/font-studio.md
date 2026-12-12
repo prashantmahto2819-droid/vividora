@@ -35,6 +35,14 @@ Free OFL fonts (Tillana, Amita, Kalam, Rozha One, Yatra One) पर Kalakar engi
 - **किसी भी हिंदी font का कलाकार version:** Font Studio में कोई भी Devanagari font (pack का या Library में upload किया .ttf) चुनें → "✒ … का कलाकार version बनाओ". 1–7 सेकंड में "<नाम> Kalakar" बनता है (`media/fonts_kalakar/`) और editor/render में भी मिलता है. API: `POST /api/fonts/kalakar {family | library_id}`, `GET /api/fonts/kalakar/{job}`, `GET /api/fonts/kalakar/styles`.
 - दोबारा बनाना: `python3 tools/build_kalakar.py [Mayur …]`.
 
+### ✍ English swash (`server/vividora/engine/swash.py`)
+हर English अक्षर (a–z, A–Z) के सजावटी रूप — एक अक्षर पर एक: **Entry घुमाव** (शब्द की शुरुआत), **Exit swash** (आख़िरी अक्षर दाएँ घूमकर),
+**नीचे loop** (g j p q y के नीचे पूरे शब्द तक), **ऊपर घुमाव** (b d f h k l), **बड़ा loop** (Capital), **Underline** (आख़िरी अक्षर से शब्द के नीचे लहर)।
+- सारे कलाकार fonts (Mayur, Rekha, Lekhni, Shahi, Toofan और on-demand वाले) में English swash भी है।
+- कोई भी English font (Pacifico, Great Vibes, Dancing Script, Playfair, Poppins…) चुनें → "✍ … का English Swash version बनाओ" → "<नाम> Swash"।
+- ⚡ Quick Calligraphy English शब्दों पर भी चलता है; अक्षर पर tap करके रूप चुनें।
+- तकनीक: अक्षर के बाद Unicode variation selector (FE00–FE05) + font की cmap 14 table — Chrome, editor और video render (HarfBuzz) सब में एक जैसा।
+
 ## AMS fonts के बारे में
 India Font ऐप के **AMS fonts** उनकी कंपनी (ArtoMania Studio) के अपने paid fonts हैं, अपनी encoding के साथ — इन्हें Vividora में नहीं डाला जा सकता. उनकी "घूमे हुए सिरे" वाली पहचान यहाँ **सजावटी सिरे** engine से free fonts पर बनती है.
 आपके पास कोई खरीदा हुआ **Unicode** font हो तो Library में upload करें (kind: font) — Font Studio में "मेरे fonts" में और editor में दिखेगा.

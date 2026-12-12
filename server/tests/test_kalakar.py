@@ -79,7 +79,10 @@ def main():
         _, nr = ink(fnt, "र" + M["plain"])
         _, nt = ink(fnt, "र" + M["t1"])
         assert nr == nt, (nr, nt)
-        print("PASS shaping: auto swash, 8 tails, Alom-Wilom, matras, bindu, safe on र")
+        (_, _, _, by0), _ = ink(fnt, "Joy")
+        (_, _, _, by1), _ = ink(fnt, "Joy\uFE02")
+        assert by1 > by0 + 10, (by0, by1)
+        print("PASS shaping: auto swash, 8 tails, Alom-Wilom, matras, bindu, safe on र, English swash in the same font")
     else:
         print("SKIP shaping checks (no raqm)")
 
@@ -89,8 +92,28 @@ def main():
     with TestClient(create_app()) as c:
         h = {"authorization": "Bearer " + c.post("/api/auth/login", json={"email": "admin@vividora.local", "password": "test-pass-123"}).json()["token"]}
         st = c.get("/api/fonts/kalakar/styles", headers=h).json()
-        assert len(st["styles"]) == len(kalakar.STYLES) and st["styles"]["t1"]["char"] == M["t1"]
-        assert c.post("/api/fonts/kalakar", headers=h, json={"family": "Pacifico"}).status_code == 422
+        from vividora.engine import swash
+        assert len(st["styles"]) == len(kalakar.STYLES) + len(swash.STYLES) and st["styles"]["t1"]["char"] == M["t1"]
+        assert c.post("/api/fonts/kalakar", headers=h, json={"family": "Vividora Mayur"}).status_code in (404, 422)
+        # an English font → its Swash version
+        r = c.post("/api/fonts/kalakar", headers=h, json={"family": "Pacifico"})
+        assert r.status_code == 202 and r.json()["family"] == "Pacifico Swash", r.text
+        for _ in range(120):
+            s2 = c.get(f"/api/fonts/kalakar/{r.json()['job']}", headers=h).json()
+            if s2["status"] != "running":
+                break
+            time.sleep(0.5)
+        assert s2["status"] == "done", s2
+        if features.check("raqm"):
+            from vividora.api import fonts_api
+            pf = next(fonts_api.gen_dir().glob("PacificoSwash-*.ttf"))
+            fs = ImageFont.truetype(str(pf), 90, layout_engine=ImageFont.Layout.RAQM)
+            (l0, _, r0, b0), _ = ink(fs, "hello")
+            (l1, _, _, _), _ = ink(fs, "h\uFE00ello")          # entry swash reaches out to the left
+            (_, _, _, b3), _ = ink(fs, "jo\uFE02y")            # no 'o' loop: plain
+            (_, _, _, b4), _ = ink(fs, "joy\uFE02")            # y loops under the word
+            assert l1 < l0 - 20 and b4 > b3 + 10, (l0, l1, b3, b4)
+            print("PASS English swash (Pacifico Swash): entry, descender loop")
         assert c.post("/api/fonts/kalakar", headers=h, json={"family": "Nope"}).status_code == 404
         r = c.post("/api/fonts/kalakar", headers=h, json={"family": "Sura"})
         assert r.status_code == 202, r.text

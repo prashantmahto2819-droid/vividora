@@ -918,12 +918,18 @@ def build(src: Path, family: str, out: Path, progress=None) -> dict:
     hh.descent = min(hh.descent, -desc)
     hh.ascent = max(hh.ascent, asc)
     os2.sTypoDescender = min(os2.sTypoDescender, -desc)
+    # English letters in the same font get their swash copies too (engine/swash.py, variation selectors)
+    try:
+        from .swash import add_latin
+        latin = add_latin(f, progress)
+    except Exception:  # noqa: BLE001 — a font with odd Latin glyphs still becomes a Kalakar font
+        latin = {}
     set_names(f, family, bold)
     if progress:
         progress("font save हो रहा है…")
     f.save(out)
     return {"stems": len(tail_a), "heads": len(hs_a), "ends": len(he_a), "matras": {k_: len(v) for k_, v in deco.items()},
-            "glyphs": len(f.getGlyphOrder()), "bold": bold}
+            "glyphs": len(f.getGlyphOrder()), "bold": bold, "latin": latin}
 
 
 def markers() -> dict:

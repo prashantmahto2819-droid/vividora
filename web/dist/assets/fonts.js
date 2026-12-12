@@ -351,7 +351,8 @@ function designHtml() {
   <div class="fst-d"><div class="fst-prev" id="fst-prev"><canvas id="fst-cv"></canvas></div>
   <div class="fst-ctl">
     ${isKalakar(d.font) ? letterPickerHtml() : `<div class="fst-kalhint">✒ अक्षर-अक्षर पर पूँछ, Alom-Wilom, सजावटी मात्राएँ (AMS जैसा) के लिए <b>कलाकार</b> font चाहिए —
-      ${(fonts().find((f) => f.family === d.font) || {}).script === "hi" ? `<button class="btn small primary" data-kmake>✒ “${esc(d.font)}” का कलाकार version बनाओ</button> (10–30 सेकंड) या ` : ""}<button class="btn small" data-kalgo>Vividora Mayur लगाओ</button>${F.kjob ? `<div class="small" style="margin-top:.4rem">⏳ ${esc(F.kjob)}</div>` : ""}</div>`}
+      ${(fonts().find((f) => f.family === d.font) || {}).script === "hi" ? `<button class="btn small primary" data-kmake>✒ “${esc(d.font)}” का कलाकार version बनाओ</button> (10–30 सेकंड) या `
+        : fonts().find((f) => f.family === d.font) ? `<button class="btn small primary" data-kmake>✍ “${esc(d.font)}” का English Swash version बनाओ</button> (5–10 सेकंड) या ` : ""}<button class="btn small" data-kalgo>Vividora Mayur लगाओ</button>${F.kjob ? `<div class="small" style="margin-top:.4rem">⏳ ${esc(F.kjob)}</div>` : ""}</div>`}
     <details ${isKalakar(d.font) ? "" : "open"} class="fst-flbox"><summary>〰 ऊपर से जोड़ी जाने वाली सजावट (हर font पर)</summary>
       <p class="small muted" style="margin:.35rem 0">शुरू (बाएँ)</p>${flBtns("fl.start", FLOURISH)}
       <p class="small muted" style="margin:.5rem 0 .35rem">आख़िर (दाएँ)</p>${flBtns("fl.end", FLOURISH)}
@@ -391,9 +392,13 @@ const STY = { t1: ["tail", "लंबी पूँछ", "᳐"], t2: ["tail", "Lo
   h1: ["hstart", "ब्रश घुमाव", "᳕"], h2: ["hstart", "Spiral", "᳢"], h3: ["hstart", "पत्ती", "᳣"], h4: ["hstart", "लंबी लहर", "᳤"],
   r1: ["hend", "ब्रश घुमाव", "᳥"], r2: ["hend", "Spiral", "᳦"], r3: ["hend", "पत्ती", "᳧"], r4: ["hend", "लंबी लहर", "᳨"],
   e1: ["e", "घुमावदार", "᳭"], e2: ["e", "लंबी", "᳴"], m1: ["i", "कलगी", "᳸"], m2: ["i", "पूँछ", "᳹"], n1: ["ii", "कलगी", "꣠"], u1: ["u", "swash", "꣡"],
-  b1: ["bindu", "हीरा", "꣢"], b2: ["bindu", "तारा", "꣣"], b3: ["bindu", "फूल", "꣤"], b4: ["bindu", "दिल", "꣥"], plain: ["plain", "सादा", "᳖"] };
+  b1: ["bindu", "हीरा", "꣢"], b2: ["bindu", "तारा", "꣣"], b3: ["bindu", "फूल", "꣤"], b4: ["bindu", "दिल", "꣥"], plain: ["plain", "सादा", "᳖"],
+  // English letters: one swash per letter, picked by a variation selector (engine/swash.py)
+  l1: ["latin", "Entry घुमाव", "\uFE00"], l2: ["latin", "Exit swash", "\uFE01"], l3: ["latin", "नीचे loop", "\uFE02"], l4: ["latin", "ऊपर घुमाव", "\uFE03"],
+  l5: ["latin", "बड़ा loop", "\uFE04"], l6: ["latin", "Underline", "\uFE05"] };
+const LATIN = /^[A-Za-z]$/;
 const GROUPS = [["tail", "〰 पूँछ (पाई के नीचे)"], ["top", "🚩 आ/ई की मात्रा — ऊपर"], ["hstart", "⟵ शुरू की शिरोरेखा (Alom)"], ["hend", "⟶ आख़िर की शिरोरेखा (Wilom)"],
-  ["e", "े ै ो ौ — सजावटी मात्रा"], ["i", "ि — सजावटी मात्रा"], ["ii", "ी — सजावटी मात्रा"], ["u", "ु ू — सजावटी मात्रा"], ["bindu", "ं — सजावटी बिंदी"]];
+  ["e", "े ै ो ौ — सजावटी मात्रा"], ["i", "ि — सजावटी मात्रा"], ["ii", "ी — सजावटी मात्रा"], ["u", "ु ू — सजावटी मात्रा"], ["bindu", "ं — सजावटी बिंदी"], ["latin", "✍ English swash"]];
 const MARK_CH = Object.fromEntries(Object.entries(STY).map(([k, v]) => [v[2], k]));
 const isKalakar = (fam) => !!(F?.cat0?.fonts || catCache?.fonts || []).find((f) => f.family === fam && f.kalakar);
 const VS_RE = /[᳐-᳿꣠-꣱︀-️]/g;
@@ -401,13 +406,19 @@ export const stripMarks = (t) => String(t || "").replace(VS_RE, "");
 function segs(text) { return window.Intl?.Segmenter ? [...new Intl.Segmenter("hi", { granularity: "grapheme" }).segment(text)].map((x) => ({ s: x.segment, i: x.index })) : [...text].map((c, i) => ({ s: c, i })); }
 // the chosen style of each group on one letter: {tail: "t1", bindu: "b3", …}
 function formsOf(g) { const out = {}; for (const ch of g) { const k = MARK_CH[ch]; if (k) out[STY[k][0]] = k; } return out; }
-function withForms(g, forms) { const base = stripMarks(g); if (!/[ऀ-ॿ]/.test(base)) return base; return base + Object.values(forms).filter(Boolean).map((k) => STY[k][2]).join(""); }
+function withForms(g, forms) {
+  const base = stripMarks(g);
+  if (LATIN.test(base)) return base + (forms.latin ? STY[forms.latin][2] : "");
+  if (!/[ऀ-ॿ]/.test(base)) return base;
+  return base + Object.entries(forms).filter(([grp, k]) => k && grp !== "latin").map(([, k]) => STY[k][2]).join("");
+}
 function letterForm(g) { const f = formsOf(g); return Object.keys(f).length ? Object.values(f)[0] : "auto"; }
 function withForm(g, form) { const f = formsOf(g); if (form === "auto") return stripMarks(g); f[STY[form][0]] = form; return withForms(g, f); }
 const STEM_YES = new Set([..."खगघचजझञणतथधनऩपबभमयलळऴवशषसाी"]);
 // which groups make sense for this letter (word start / end matter for the head-line groups)
 function groupsFor(ss, i) {
   const g = stripMarks(ss[i].s); const out = [];
+  if (LATIN.test(g)) return ["latin"];
   const isWordStart = i === 0 || /\s/.test(ss[i - 1].s); const isWordEnd = i === ss.length - 1 || /\s/.test(ss[i + 1].s);
   if ([...g].some((c) => STEM_YES.has(c))) out.push("tail");
   if (/[ाीोौ]/.test(g)) out.push("top");
@@ -440,7 +451,7 @@ async function renderVarThumbs() {
   for (const cv of cvs) {
     const k = cv.dataset.vthumb; const grp = STY[k][0]; const f = formsOf(x.s); f[grp] = k; const txt = withForms(x.s, f);
     const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height); g.font = `${d.bold ? 700 : 400} 38px ${fam}, sans-serif`; g.textBaseline = "alphabetic"; g.fillStyle = getComputedStyle(F.root).color || "#fff";
-    const w = g.measureText(txt).width; g.fillText(txt, Math.max(4, (cv.width - w) / 2 + (grp === "hstart" ? 22 : grp === "hend" ? -22 : grp === "tail" && ["t1", "t2", "t5", "t6", "t7"].includes(k) ? 22 : 0)), grp === "top" ? 80 : 58);
+    const w = g.measureText(txt).width; g.fillText(txt, Math.max(4, (cv.width - w) / 2 + (grp === "hstart" || ["l1", "l5", "l3"].includes(k) ? 22 : grp === "hend" || ["l2", "l6"].includes(k) ? -22 : grp === "tail" && ["t1", "t2", "t5", "t6", "t7"].includes(k) ? 22 : 0)), grp === "top" || k === "l4" ? 80 : 58);
   }
 }
 // ⚡ Quick Calligraphy: a pleasing mix in one click — like a calligrapher would decorate the line
@@ -452,6 +463,15 @@ export function quickCalligraphy(text, seed) {
     const words = []; let cur = [];
     ss.forEach((t, i) => { if (/^\s+$/.test(t.s)) { if (cur.length) words.push(cur); cur = []; } else cur.push(i); }); if (cur.length) words.push(cur);
     words.forEach((w, wi) => {
+      if (LATIN.test(ss[w[0]].s)) {  // an English word: an opening swash, an ending one, a loop under a descender
+        const ch = (i) => ss[i].s, first = w[0], last = w[w.length - 1];
+        if (rnd() < 0.7) out[first].f.latin = /[A-Z]/.test(ch(first)) ? pick(["l5", "l5", "l1"]) : "l1";
+        if (w.length > 1 && rnd() < 0.7) out[last].f.latin = /[gjpqy]/.test(ch(last)) ? "l3" : pick(["l2", "l2", "l6"]);
+        const mids = w.slice(1, -1);
+        const d = mids.filter((i) => /[gjpqy]/.test(ch(i))); if (d.length && rnd() < 0.5) out[pick(d)].f.latin = "l3";
+        const a = mids.filter((i) => /[bdfhkl]/.test(ch(i)) && !out[i].f.latin); if (a.length && rnd() < 0.3) out[pick(a)].f.latin = "l4";
+        return;
+      }
       if (wi === 0 && rnd() < 0.85) out[w[0]].f.hstart = pick(["h1", "h1", "h2", "h3", "h4"]);
       if (wi === words.length - 1 && rnd() < 0.55) { out[w[w.length - 1]].f.hend = pick(["r1", "r2", "r3", "r4"]); out[w[w.length - 1]].f.plain = "plain"; }
       const mid = w.slice(0, -1).filter((i) => [...ss[i].s].some((c) => STEM_YES.has(c)));

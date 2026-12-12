@@ -235,16 +235,16 @@ _klock = threading.Lock()
 
 @require("viewer")
 async def kalakar_styles(request: Request, user: dict):
-    from ..engine import kalakar
-    return ok({"styles": kalakar.markers(), "groups": kalakar.GROUPS})
+    from ..engine import kalakar, swash
+    return ok({"styles": {**kalakar.markers(), **swash.markers()}, "groups": {**kalakar.GROUPS, "latin": "English swash"}})
 
 
 def _kslug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", s)[:60] or "Font"
 
 
-def _kbuild(job: dict, sources: list[tuple[str, Path]], family: str, base: str):
-    from ..engine import kalakar
+def _kbuild(job: dict, sources: list[tuple[str, Path]], family: str, base: str, latin_only: bool = False):
+    from ..engine import kalakar, swash
     d = gen_dir()
     d.mkdir(parents=True, exist_ok=True)
     files = {}
@@ -252,12 +252,12 @@ def _kbuild(job: dict, sources: list[tuple[str, Path]], family: str, base: str):
         for kind, src in sources:
             out = d / f"{_kslug(family)}-{'Bold' if kind == 'bold' else 'Regular'}.ttf"
             job["message"] = f"{'Bold' if kind == 'bold' else 'Regular'}: शुरू…"
-            kalakar.build(src, family, out, progress=lambda m: job.update(message=m))
+            (swash.build if latin_only else kalakar.build)(src, family, out, progress=lambda m: job.update(message=m))
             files[kind] = out.name
         with _klock:
             cat = [c for c in gen_catalog() if c["family"] != family]
-            cat.insert(0, {"family": family, "script": "hi", "cat": "kalakar", "files": files, "license": "OFL-1.1", "kalakar": True,
-                           "generated": True, "base": base, "latin": True})
+            cat.insert(0, {"family": family, "script": "en" if latin_only else "hi", "cat": "kalakar", "files": files, "license": "OFL-1.1",
+                           "kalakar": True, "generated": True, "base": base, "latin": True, "swash": True})
             (d / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False, indent=1))
         job.update(status="done", message="तैयार ✓", family=family)
     except Exception as e:  # noqa: BLE001 — shown to the creator
@@ -279,22 +279,30 @@ async def kalakar_make(request: Request, user: dict):
             raise ApiError(422, "कलाकार version सिर्फ़ .ttf (TrueType) font से बनता है")
         base = (item.get("meta") or {}).get("family") or item["name"].rsplit(".", 1)[0]
         sources = [("regular", p)]
+        try:
+            from fontTools.ttLib import TTFont
+            latin_only = 0x915 not in (TTFont(p, lazy=True).getBestCmap() or {})
+        except Exception:  # noqa: BLE001
+            raise ApiError(422, "यह font file पढ़ी नहीं जा सकी")
     else:
         fam = str(data.get("family") or "")
         c = next((x for x in catalog() if x["family"] == fam), None)
         if not c or c.get("kalakar"):
             raise ApiError(404, "यह font नहीं मिला (या पहले से कलाकार है)")
-        if c.get("script") != "hi" or c.get("cat") == "kalakar":
-            raise ApiError(422, "कलाकार version सिर्फ़ हिंदी (देवनागरी) fonts का बनता है")
+        if c.get("cat") == "kalakar":
+            raise ApiError(422, "यह पहले से कलाकार font है")
         base = fam
         sources = [(k, FONTS_DIR / v) for k, v in c["files"].items()]
-    family = f"{base} Kalakar"[:60]
+        latin_only = c.get("script") != "hi"   # English fonts get the English swash version
+        if any(not str(v).lower().endswith(".ttf") for _, v in sources):
+            raise ApiError(422, "swash version सिर्फ़ .ttf (TrueType) font से बनता है")
+    family = f"{base} {'Swash' if latin_only else 'Kalakar'}"[:60]
     if any(c["family"] == family for c in gen_catalog()) and not data.get("rebuild"):
         return ok({"status": "done", "family": family})
     jid = db.new_id()
     job = {"id": jid, "status": "running", "message": "शुरू…", "family": family, "user": user["id"]}
     _kjobs[jid] = job
-    threading.Thread(target=_kbuild, args=(job, sources, family, base), daemon=True).start()
+    threading.Thread(target=_kbuild, args=(job, sources, family, base, latin_only), daemon=True).start()
     return ok({"job": jid, "status": "running", "family": family}, 202)
 
 
