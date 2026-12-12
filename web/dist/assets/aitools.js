@@ -58,7 +58,7 @@ function formHtml() {
   const audios = lib.filter((x) => ["voice", "sfx", "music"].includes(x.kind) && !VIDEO_RE.test(x.name || ""));
   const vid = st.video || {}, ai = vid.video_ai || {};
   const tab = s.tab;
-  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["chart", "📊 Charts"], ["audiogram", "🎧 Audiogram"], ["tr", "🔤 अनुवाद"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["chart", "📊 Charts"], ["audiogram", "🎧 Audiogram"], ["multicam", "🎥 Multicam"], ["tr", "🔤 अनुवाद"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
   if (tab === "photo") return tabs + `
     <div class="sec"><h4>Photo चुनें</h4>${pick(photos, "photo_id", "Library में photo नहीं — Library में upload करें")}</div>
     <div class="sec"><h4>क्या करना है</h4>${chips("pop", [["cutout", "✂ Background हटाओ"], ["erase", "🩹 कुछ मिटाओ"], ["upscale", "🔍 बड़ा / HD करो"]])}
@@ -90,6 +90,17 @@ function formHtml() {
         <label class="small">कहाँ से (सेकंड) <input type="number" id="ait-agst" min="0" step="1" value="${s.agStart}" style="width:6em"></label><label class="small">कितना लंबा <input type="number" id="ait-agd" min="0" step="1" value="${s.agDur}" style="width:6em" placeholder="पूरा"> s</label></div>
       <label class="chk small" style="margin-top:.5rem"><input type="checkbox" id="ait-agcap" ${s.agCap ? "checked" : ""}> बोले गए शब्द captions में दिखाओ (Whisper — थोड़ा समय ज़्यादा)</label></div>
     <div class="row"><button class="btn primary" id="ait-go">▶ Audiogram बनाओ</button><span class="small muted">10 मिनट तक · बिना पैसे, इसी server पर</span></div>`; }
+  if (tab === "multicam") { const sel = s.mcIds;
+    return tabs + `<div class="sec"><h4>Cameras चुनें <span class="small muted">(2–4, एक ही बातचीत / podcast के — क्रम = Camera 1, 2…)</span></h4>
+      ${videos.filter((x) => x.kind === "broll").length ? `<div class="pick">${videos.filter((x) => x.kind === "broll").map((it) => { const k = sel.indexOf(it.id); return `<button type="button" data-mc="${it.id}" class="${k >= 0 ? "on" : ""}" title="${esc(it.name)}"><video src="${it.url}#t=0.5" muted preload="metadata"></video><span>${k >= 0 ? `<b>Cam ${k + 1}</b> · ` : ""}${esc(it.name)}</span></button>`; }).join("")}</div>` : `<p class="hint">Library में video नहीं — हर camera की file Library में upload करें</p>`}
+      <p class="hint">हर camera की अपनी आवाज़ से सब अपने-आप मिल जाते हैं (clap / बोलना काफ़ी है)। जो बोल रहा है, उसी का camera दिखेगा।</p></div>
+    ${sel.length >= 2 ? `<div class="sec"><h4>Settings</h4><div class="row" style="gap:.8rem;flex-wrap:wrap">
+      <label class="small">Wide camera (दोनों दिखें) <select id="ait-mcw"><option value="">कोई नहीं</option>${sel.map((_, i) => `<option value="${i}" ${String(s.mcWide) === String(i) ? "selected" : ""}>Cam ${i + 1}</option>`).join("")}</select></label>
+      <label class="small">आवाज़ <select id="ait-mca"><option value="mix" ${s.mcAudio === "mix" ? "selected" : ""}>सब mics मिलाकर</option>${sel.map((_, i) => `<option value="${i}" ${String(s.mcAudio) === String(i) ? "selected" : ""}>Cam ${i + 1} का mic</option>`).join("")}</select></label>
+      <label class="small">कम से कम shot <input type="number" id="ait-mcm" min="1" max="10" step="0.5" value="${s.mcMin}" style="width:4.5em"> s</label>
+      ${s.mcWide !== "" ? `<label class="small">हर <input type="number" id="ait-mce" min="0" max="60" step="1" value="${s.mcEvery}" style="width:4em"> s पर wide (0 = नहीं)</label>` : ""}
+      <label class="small">Size <select id="ait-mcs">${[["auto", "Cam 1 जैसा"], ["1080p", "1080p"], ["720p", "720p"], ["vertical", "9:16 (बीच से)"]].map(([v, l]) => `<option value="${v}" ${s.mcSize === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div></div>` : ""}
+    <div class="row"><button class="btn primary" id="ait-go" ${sel.length >= 2 ? "" : "disabled"}>▶ Multicam edit बनाओ</button><span class="small muted">30 मिनट तक · बिना पैसे, इसी server पर · फिर Timeline Editor में खोलकर और सुधारें</span></div>`; }
   if (tab === "shots") return tabs + `
     <div class="sec"><h4>लंबा video / reel चुनें</h4>${pick(videos, "video_id", "Library में video नहीं")}</div>
     <div class="sec"><h4>Shots</h4><label class="row" style="font-size:.88rem"><input type="checkbox" id="ait-split" ${s.split ? "checked" : ""}> हर shot को अलग B-roll clip बनाओ</label>
@@ -271,7 +282,7 @@ function chartRead() {
 function jobsHtml() {
   const jobs = A.st.jobs || [];
   if (!jobs.length) return `<p class="hint">यहाँ आपके AI काम दिखेंगे। नतीजा Library में नए item की तरह आता है — original वैसा ही रहता है।</p>`;
-  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", audiogram: "🎧 Audiogram", gif: "🎞 GIF", sam3: "🎯 SAM 3", lipsync: "👄 Lip-sync", extend: "⏩ Extend", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
+  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", audiogram: "🎧 Audiogram", multicam: "🎥 Multicam", gif: "🎞 GIF", sam3: "🎯 SAM 3", lipsync: "👄 Lip-sync", extend: "⏩ Extend", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
   return jobs.map((j) => {
     const run = j.status === "queued" || j.status === "running";
     const res = (j.items || []).map((it) => it.kind === "image" ? `<a href="${it.url}" target="_blank"><img src="${it.url}" alt=""></a>` : it.kind === "3d_model" ? `<a class="btn small" href="#/blender3d">🧊 ${esc(it.name)}</a>` : `<video src="${it.url}" controls muted playsinline preload="metadata"></video>`).join("");
@@ -356,6 +367,11 @@ function bind() {
   bindIn("#ait-agst", "agStart"); bindIn("#ait-agd", "agDur"); bindIn("#ait-agcap", "agCap", "onchange", (el) => el.checked);
   bindIn("#ait-samp", "samPrompt"); bindIn("#ait-samst", "samStart"); bindIn("#ait-samd", "samDur"); bindIn("#ait-samthr", "samThr", "onchange"); bindIn("#ait-sambg", "samBg");
   const sbo = $("#ait-sambgon", r); if (sbo) sbo.onchange = () => { s.samBgOn = sbo.checked; draw(); };
+  $$("[data-mc]", r).forEach((btn) => (btn.onclick = () => { const id = btn.dataset.mc, k = s.mcIds.indexOf(id);
+    if (k >= 0) s.mcIds.splice(k, 1); else if (s.mcIds.length < 4) s.mcIds.push(id); else return ctx.toast("4 camera तक");
+    if (s.mcWide !== "" && +s.mcWide >= s.mcIds.length) s.mcWide = ""; if (s.mcAudio !== "mix" && +s.mcAudio >= s.mcIds.length) s.mcAudio = "mix"; draw(); }));
+  bindIn("#ait-mcw", "mcWide", "onchange"); bindIn("#ait-mca", "mcAudio", "onchange"); bindIn("#ait-mcm", "mcMin"); bindIn("#ait-mce", "mcEvery"); bindIn("#ait-mcs", "mcSize", "onchange");
+  const mw = $("#ait-mcw", r); if (mw) mw.onchange = () => { s.mcWide = mw.value; draw(); };
   const ni = $("#ait-agnoimg", r); if (ni) ni.onclick = () => { s.agImg = ""; draw(); };
   const ep = $("#ait-extp", r); if (ep) ep.oninput = () => { s.extPrompt = ep.value; };
   const ej = $("#ait-extjoin", r); if (ej) ej.onchange = () => { s.extJoin = ej.checked; };
@@ -377,6 +393,9 @@ function bind() {
     } else if (s.tab === "video") {
       if (!s.video_id) return ctx.toast("video चुनें");
       path = "/aitools/video"; body = { library_id: s.video_id, op: s.vop, scale: +s.scale, factor: +s.factor, gif_start: +s.gifStart || 0, gif_seconds: +s.gifDur || 4, gif_width: +s.gifW, gif_fps: +s.gifFps };
+    } else if (s.tab === "multicam") {
+      if (s.mcIds.length < 2) return ctx.toast("कम से कम 2 camera चुनें");
+      path = "/aitools/multicam"; body = { library_ids: s.mcIds, wide: s.mcWide === "" ? null : +s.mcWide, audio_from: s.mcAudio === "mix" ? "mix" : +s.mcAudio, min_shot: +s.mcMin || 2, wide_every: +s.mcEvery || 0, size: s.mcSize };
     } else if (s.tab === "audiogram") {
       if (!s.audio_id) return ctx.toast("आवाज़ (audio) चुनें");
       path = "/aitools/audiogram"; body = { library_id: s.audio_id, image_id: s.agImg || null, title: s.agTitle, subtitle: s.agSub, size: s.agSize, style: s.agStyle, color: s.agColor, bg: s.agBg, start: +s.agStart || 0, seconds: +s.agDur || null, captions: s.agCap };
@@ -435,7 +454,7 @@ function poll() {
 
 export async function mount(root, ctx) {
   css();
-  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", samPrompt: "", samStart: 0, samDur: 15, samThr: 0.4, samBgOn: false, samBg: "#00b140", gifStart: 0, gifDur: 4, gifW: 480, gifFps: 12, agImg: "", agTitle: "", agSub: "", agSize: "9:16", agStyle: "bars", agColor: "#f5b83d", agBg: "#101418", agStart: 0, agDur: "", agCap: false, split: true, gop: "sam3", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
+  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", mcIds: [], mcWide: "", mcAudio: "mix", mcMin: 2, mcEvery: 0, mcSize: "auto", samPrompt: "", samStart: 0, samDur: 15, samThr: 0.4, samBgOn: false, samBg: "#00b140", gifStart: 0, gifDur: 4, gifW: 480, gifFps: 12, agImg: "", agTitle: "", agSub: "", agSize: "9:16", agStyle: "bars", agColor: "#f5b83d", agBg: "#101418", agStart: 0, agDur: "", agCap: false, split: true, gop: "sam3", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
     trDir: "en-hi", trIn: "", trOut: "", chT: "BarChart", chTheme: "dark", chSize: "16:9", chDur: 6, ch: { template: "BarChart", theme: "dark", size: "16:9", duration: 6, accent: "#f5a524", font: "Mukta", sort: false } } };
   chartFill("BarChart");
   root.innerHTML = `<p class="hint">लोड हो रहा है…</p>`;

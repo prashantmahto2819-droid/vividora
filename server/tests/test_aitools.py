@@ -146,6 +146,10 @@ def main() -> None:
         photo = put_lib(api, "image", tmp / "photo.png")
         clip = put_lib(api, "broll", tmp / "clip.mp4")
         voice = put_lib(api, "voice", tmp / "voice.mp3")
+        import shutil as _sh
+        _sh.copy(tmp / "clip.mp4", tmp / "cam2.mp4")
+        cam2 = put_lib(api, "broll", tmp / "cam2.mp4")
+        api("POST", "/aitools/multicam", {"library_ids": [clip["id"]]}, expect=422)
         # validation
         api("POST", "/aitools/photo", {"library_id": clip["id"], "op": "cutout"}, expect=422)
         api("POST", "/aitools/photo", {"library_id": photo["id"], "op": "erase", "mask": "nope"}, expect=422)
@@ -155,7 +159,7 @@ def main() -> None:
         from vividora.worker import client as wclient, cpu
         cl = wclient.ApiClient(base, env["WORKER_TOKEN"], "ait-test")
         from vividora.engine import manimgen as _mg
-        kinds = ["photoai", "enhance", "scenes", "cloudai", "lottie", "audiogram"] + (["manim"] if _mg.available()["ok"] else [])
+        kinds = ["photoai", "enhance", "scenes", "cloudai", "lottie", "audiogram", "multicam"] + (["manim"] if _mg.available()["ok"] else [])
         threading.Thread(target=wclient.run_loop, args=(cl, kinds, cpu.handle), kwargs={"poll": 0.4}, daemon=True).start()
 
         mask = Image.new("L", (640, 420), 0)
@@ -173,6 +177,7 @@ def main() -> None:
             "lipsync": api("POST", "/aitools/lipsync", {"library_id": clip["id"], "audio_id": voice["id"]}, expect=201)["job"],
             "image3d": api("POST", "/aitools/image3d", {"library_id": photo["id"]}, expect=201)["job"],
             "extend": api("POST", "/aitools/extend", {"library_id": clip["id"], "prompt": "camera pushes in"}, expect=201)["job"],
+            "multicam": api("POST", "/aitools/multicam", {"library_ids": [clip["id"], cam2["id"]], "audio_from": "mix"}, expect=201)["job"],
             "sam3": api("POST", "/aitools/sam3", {"library_id": clip["id"], "prompt": "box", "seconds": 2}, expect=201)["job"],
             "gif": api("POST", "/aitools/video", {"library_id": clip["id"], "op": "gif", "gif_start": 0.5, "gif_seconds": 1.5, "gif_width": 320, "gif_fps": 10}, expect=201)["job"],
             "audiogram": api("POST", "/aitools/audiogram", {"library_id": voice["id"], "image_id": photo["id"], "title": "मेरा Podcast | Ep 1",
@@ -243,6 +248,8 @@ def main() -> None:
         assert sj["engine"].startswith("rle") and sj["items"][0]["meta"]["alpha"] and sj["items"][0]["name"].startswith("✂ box"), sj
         wb = next(b for m, b in Fal.seen if "/wan/" in m)
         assert wb["image_url"].startswith("data:image/png;base64,") and wb["prompt"] == "camera pushes in"
+        mc = done["multicam"]
+        assert mc["items"][0]["name"].startswith("🎥 Multicam (2 cameras)") and enhance.probe(path_of(mc["items"][0]))["audio"], mc
         gi = done["gif"]["items"][0]
         assert gi["kind"] == "sticker" and gi["name"].endswith("GIF"), gi
         with Image.open(path_of(gi)) as g:

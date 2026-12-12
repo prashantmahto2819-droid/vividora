@@ -21,7 +21,7 @@ from .. import db, queue, service
 from ..engine import cloudgpu, enhance, photoai
 from .deps import ApiError, body, ok, rate_limit, require
 
-KINDS = ("photoai", "enhance", "scenes", "cloudai", "lottie", "manim", "audiogram")
+KINDS = ("photoai", "enhance", "scenes", "cloudai", "lottie", "manim", "audiogram", "multicam")
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 
 
@@ -64,8 +64,8 @@ def _queue(user: dict, kind: str, payload: dict) -> dict:
         tp = service.tools_project(c, user["workspace_id"])
         busy = c.execute(f"SELECT COUNT(*) FROM jobs WHERE project_id = ? AND kind IN ({','.join('?' * len(KINDS))}) AND status IN ('queued','running')",
                          (tp["id"], *KINDS)).fetchone()[0]
-        if busy >= 16:
-            raise ApiError(409, "पहले के काम पूरे होने दें (16 से ज़्यादा line में नहीं)")
+        if busy >= 24:
+            raise ApiError(409, "पहले के काम पूरे होने दें (24 से ज़्यादा line में नहीं)")
         job = queue.enqueue(c, tp["id"], kind, {**payload, "user_id": user["id"]})
         service.log(c, user["workspace_id"], f"aitools.{kind}", user_id=user["id"], project_id=tp["id"],
                     detail={k: v for k, v in payload.items() if k != "mask"})
@@ -159,6 +159,31 @@ async def audiogram(request: Request, user: dict):
                                       "size": b.get("size") if b.get("size") in AG.SIZES else "9:16", "style": b.get("style") if b.get("style") in AG.STYLES else "bars",
                                       "color": col(b.get("color"), "#f5b83d"), "bg": col(b.get("bg"), "#101418"), "start": start, "seconds": secs,
                                       "captions": bool(b.get("captions")), "language": b.get("language") if b.get("language") in ("hi", "en") else "hi"})
+
+
+@require("editor")
+async def multicam(request: Request, user: dict):
+    """2–4 cameras of one talk / podcast → synced by sound, cut to whoever speaks."""
+    rate_limit(request, "aitools", 30, 15)
+    b = await body(request)
+    ids = [str(x) for x in (b.get("library_ids") or [])][:4]
+    if len(ids) < 2 or len(set(ids)) != len(ids):
+        raise ApiError(422, "2 से 4 अलग-अलग camera वाले video चुनें")
+    items = [_item(user, i, ("broll",), "camera वाले video चुनें") for i in ids]
+    if any(_ext(it) not in VIDEO_EXT for it in items):
+        raise ApiError(422, "सिर्फ़ video चुनें")
+    wide = b.get("wide")
+    wide = int(wide) if str(wide).isdigit() and int(wide) < len(ids) else None
+    af = b.get("audio_from", 0)
+    af = "mix" if af == "mix" else (int(af) if str(af).isdigit() and int(af) < len(ids) else 0)
+    try:
+        ms = max(1.0, min(10.0, float(b.get("min_shot") or 2.0)))
+        we = max(0.0, min(60.0, float(b.get("wide_every") or 0)))
+    except (TypeError, ValueError):
+        raise ApiError(422, "settings सही नहीं") from None
+    return _queue(user, "multicam", {"library_ids": ids, "exts": [_ext(it) for it in items], "wide": wide, "audio_from": af,
+                                     "min_shot": ms, "wide_every": we, "size": b.get("size") if b.get("size") in ("auto", "1080p", "720p", "vertical") else "auto",
+                                     "library_id": ids[0]})
 
 
 @require("editor")
@@ -352,6 +377,7 @@ routes = [
     Route("/aitools/extend", extend, methods=["POST"]),
     Route("/aitools/sam3", sam3, methods=["POST"]),
     Route("/aitools/audiogram", audiogram, methods=["POST"]),
+    Route("/aitools/multicam", multicam, methods=["POST"]),
     Route("/aitools/image3d", image3d, methods=["POST"]),
     Route("/aitools/jobs/{job_id}", job_state),
     Route("/aitools/chart", chart, methods=["POST"]),

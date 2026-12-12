@@ -653,21 +653,25 @@ def after_job(c, job: dict, result: dict) -> None:
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 
-    elif kind == "audiogram":
-        f = next((x for x in (result.get("files") or []) if x.get("kind") == "audiogram"), None)
+    elif kind in ("audiogram", "multicam"):
+        f = next((x for x in (result.get("files") or []) if x.get("kind") == kind), None)
         if f and f.get("path"):
             from .api.library import _probe_meta
             pl = job.get("payload") or {}
             src_item = db.get("library", pl.get("library_id") or "") or {}
             src = storage.abs_path(f["path"])
             item_id = db.new_id()
-            rel = str(Path(f"ws_{project['workspace_id']}") / "library" / "broll" / f"{item_id[:8]}_audiogram.mp4")
+            rel = str(Path(f"ws_{project['workspace_id']}") / "library" / "broll" / f"{item_id[:8]}_{kind}.mp4")
             dst = storage.ensure_parent(rel)
             shutil.move(str(src), str(dst))
-            name = "🎧 " + (pl.get("title") or (src_item.get("name") or "audio").rsplit(".", 1)[0]).replace("|", " ")[:100]
+            if kind == "multicam":
+                src_item = db.get("library", (pl.get("library_ids") or [""])[0]) or {}
+                name = f"🎥 Multicam ({len(pl.get('library_ids') or [])} cameras) — " + (src_item.get("name") or "video").rsplit(".", 1)[0][:80]
+            else:
+                name = "🎧 " + (pl.get("title") or (src_item.get("name") or "audio").rsplit(".", 1)[0]).replace("|", " ")[:100]
             db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": "broll", "name": name[:120], "path": rel,
                                      "size": dst.stat().st_size, "mime": "video/mp4", "meta": _probe_meta(dst, "broll"),
-                                     "created_by": pl.get("user_id"), "created_at": db.now(), "tags": "audiogram,podcast", "source": "audiogram",
+                                     "created_by": pl.get("user_id"), "created_at": db.now(), "tags": "audiogram,podcast" if kind == "audiogram" else "multicam,podcast", "source": kind,
                                      "license": src_item.get("license") or "own", "scope": src_item.get("scope") or "ws"})
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return

@@ -234,7 +234,7 @@ def _montage_quality(preset: dict, quality: str | None, size: str | None = None)
     return preset, env
 
 
-HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems", "blender3d", "enhance", "audiogram"}
+HEAVY_KINDS = {"render", "montage", "matte", "dub", "transcribe", "stems", "blender3d", "enhance", "audiogram", "multicam"}
 
 
 def _x264_preset(p: dict) -> str | None:
@@ -531,6 +531,19 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             out = cloudgpu.image_to_3d(img, tmp / "t3d", resolution=int(pl.get("resolution") or 1024), on_progress=prog)
             up = client.upload(job["id"], out, "cloudai", "model")
             return {"op": "image3d", "files": [{"kind": "cloudai", "path": up["path"], "mime": "model/gltf-binary"}]}
+
+        if kind == "multicam":
+            # 2–4 cameras of one talk → synced by sound, cut to whoever speaks (engine/multicam)
+            from ..engine import multicam as MC
+            pl = job["payload"] or {}
+            prog = _progress(client, job["id"])
+            prog(0.01, "cameras ला रहे हैं")
+            vids = [client.download_library(i, tmp / "src" / f"cam{n}{e or '.mp4'}") for n, (i, e) in enumerate(zip(pl["library_ids"], pl.get("exts") or []))]
+            r = MC.render(vids, tmp / "mc", wide=pl.get("wide"), min_shot=float(pl.get("min_shot") or 2.0), wide_every=float(pl.get("wide_every") or 0),
+                          audio_from=pl.get("audio_from", 0), size=pl.get("size") or "auto", on_progress=prog)
+            up = client.upload(job["id"], r["file"], "multicam", "multicam")
+            return {k: r[k] for k in ("w", "h", "duration", "shots", "sync", "weak_sync", "seconds_per_camera", "segments")} | {
+                "engine": f"{r['shots']} shots", "files": [{"kind": "multicam", "path": up["path"], "mime": "video/mp4"}]}
 
         if kind == "audiogram":
             # podcast / voice / song → video with a live waveform, cover, title and (optional) captions (engine/audiogram)
@@ -1040,7 +1053,7 @@ def main() -> None:
     from ..engine import blender3d as _b3
     if _b3.available()["ok"]:
         kinds.append("blender3d")  # only a worker that has Blender takes the 3D renders
-    kinds += ["photoai", "enhance", "scenes", "lottie", "audiogram"]
+    kinds += ["photoai", "enhance", "scenes", "lottie", "audiogram", "multicam"]
     from ..engine import manimgen as _mg
     if _mg.available()["ok"]:
         kinds.append("manim")
