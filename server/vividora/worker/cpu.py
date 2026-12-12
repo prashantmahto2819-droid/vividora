@@ -546,6 +546,26 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             return {"w": r["w"], "h": r["h"], "duration": r["duration"], "files": [{"kind": "lottie", "path": up["path"], "mime": "video/webm"},
                                                                                 {"kind": "lottie_poster", "path": pu["path"], "mime": "image/png"}]}
 
+        if kind == "manim":
+            # 📊 Manim animated chart (engine/manimgen) — the font file is registered with Pango so Hindi shapes right
+            from ..api import fonts_api
+            from ..engine import manimgen
+            pl = dict(job["payload"] or {})
+            cat = [*fonts_api.gen_catalog(), *fonts_api.catalog()]
+            e = next((c for c in cat if c["family"] == pl.get("font")), None) or next((c for c in cat if c["family"] == "Mukta"), None)
+            ff = None
+            if e:
+                files = e.get("files") or {}
+                ff = fonts_api.font_path(files.get("bold") or files.get("regular") or "")
+                pl["font_family"] = e["family"]
+            r = manimgen.render(pl, tmp / "mn", on_progress=_progress(client, job["id"]), font_file=ff)
+            up = client.upload(job["id"], r["file"], "manim", pl.get("name") or "chart")
+            files_out = [{"kind": "manim", "path": up["path"], "mime": "video/webm" if r["alpha"] else "video/mp4"}]
+            if r.get("poster"):
+                pu = client.upload(job["id"], r["poster"], "manim_poster", "poster")
+                files_out.append({"kind": "manim_poster", "path": pu["path"], "mime": "image/png"})
+            return {"alpha": r["alpha"], "duration": r["duration"], "w": r["w"], "h": r["h"], "files": files_out}
+
         if kind == "enhance":
             # video upscale / smooth / slow-motion (engine/enhance: Real-ESRGAN + RIFE on a Vulkan GPU, else ffmpeg)
             from ..engine import enhance
@@ -980,6 +1000,9 @@ def main() -> None:
     if _b3.available()["ok"]:
         kinds.append("blender3d")  # only a worker that has Blender takes the 3D renders
     kinds += ["photoai", "enhance", "scenes", "lottie"]
+    from ..engine import manimgen as _mg
+    if _mg.available()["ok"]:
+        kinds.append("manim")
     if os.getenv("FAL_KEY"):
         kinds.append("cloudai")  # LatentSync / TRELLIS.2 on fal.ai
     # lanes: a "quick" worker only takes the short pipeline steps, so a new upload's transcript / cuts / plan

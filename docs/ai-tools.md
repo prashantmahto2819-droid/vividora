@@ -12,6 +12,7 @@ Menu → Design · आवाज़ · 3D → **AI Tools** (`#/aitools`). Library
 | 🎬 Video | Smooth 60fps, Slow-motion 2×/4× | RIFE v4.6 ncnn-Vulkan (MIT) — नहीं तो ffmpeg motion-interpolation | GPU / CPU |
 | ✂ Shots | लंबे video / reel के हर camera-cut को अलग B-roll clip | PySceneDetect (BSD-3) | CPU |
 | ✨ Lottie | Animated stickers / buttons / नाम पट्टी → पारदर्शी video (webm); text (हिंदी भी), font, रंग, size, कितनी बार, speed बदलें | lottie-web (MIT) + हमारा अपना 14 animations का pack; अपनी .json / .lottie भी upload | CPU |
+| 📊 Charts | Animated bar / line chart, बड़ी संख्या (counter), timeline, A vs B, donut, steps — हिंदी/English, भारतीय गिनती (1,00,000), 16:9 / 9:16 / 1:1, dark / light / पारदर्शी | Manim Community (MIT) | CPU |
 | ☁ GPU | 👄 Lip-sync — होंठ नई आवाज़ से मिलें (dubbing) | LatentSync (Apache-2.0) on fal.ai, ~$0.20 / clip (40 s तक) | rented GPU |
 | ☁ GPU | 🧊 Image → 3D (.glb) | TRELLIS.2 (Microsoft) on fal.ai | rented GPU |
 
@@ -41,5 +42,5 @@ VM को GPU नहीं मिलता, पर Windows को मिलत�
 Test: `cd server && python3 tests/test_aitools.py` (fal.ai के लिए नकली server; GPU tools न हों तो ffmpeg वाला रास्ता)।
 
 ## आगे (GPU आने पर)
-SAM 2 (video में object पकड़ना), FLUX.1 schnell (local images), Wan 2.2 local, IndicTrans2 (offline अनुवाद) —
+SAM 3 (video में object पकड़ना — fal का mask format जाँचकर), FLUX.1 schnell (local images), Wan 2.2 local, IndicTrans2 (offline अनुवाद) —
 RTX 3060 / cloud GPU मिलने पर इसी AI Tools page में जुड़ेंगे।

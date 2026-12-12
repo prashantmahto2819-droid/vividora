@@ -142,7 +142,8 @@ def main() -> None:
 
         from vividora.worker import client as wclient, cpu
         cl = wclient.ApiClient(base, env["WORKER_TOKEN"], "ait-test")
-        kinds = ["photoai", "enhance", "scenes", "cloudai", "lottie"]
+        from vividora.engine import manimgen as _mg
+        kinds = ["photoai", "enhance", "scenes", "cloudai", "lottie"] + (["manim"] if _mg.available()["ok"] else [])
         threading.Thread(target=wclient.run_loop, args=(cl, kinds, cpu.handle), kwargs={"poll": 0.4}, daemon=True).start()
 
         mask = Image.new("L", (640, 420), 0)
@@ -171,6 +172,16 @@ def main() -> None:
         jobs["lottie"] = api("POST", "/aitools/lottie", {"source": "starter:lower-third", "texts": {"0": "प्रशांत महतो", "1": "Vividora"}, "size": 640,
                                                         "tint": "#22c55e"}, expect=201)["job"]
         jobs["lottie2"] = api("POST", "/aitools/lottie", {"source": mine["id"], "size": 256, "loops": 2}, expect=201)["job"]
+        from vividora.engine import manimgen
+        if manimgen.available()["ok"]:
+            api("POST", "/aitools/chart", {"template": "Counter", "value": "abc"}, expect=422)
+            api("POST", "/aitools/chart", {"template": "BarChart", "items": [{"label": "x", "value": 1}]}, expect=422)
+            jobs["chart"] = api("POST", "/aitools/chart", {"template": "BarChart", "title": "सबसे बड़े राज्य", "res": "480", "duration": 3,
+                                                          "items": [{"label": "राजस्थान", "value": "342"}, {"label": "मध्य प्रदेश", "value": "3,08"}]}, expect=201)["job"]
+            jobs["chart2"] = api("POST", "/aitools/chart", {"template": "Counter", "value": "100000", "label": "subscribers", "theme": "transparent",
+                                                           "res": "480", "size": "9:16", "duration": 3}, expect=201)["job"]
+        else:
+            print("SKIP charts (no Manim — set MANIM_PYTHON)")
         done = {k: wait(api, j["id"]) for k, j in jobs.items()}
         for k, j in done.items():
             assert j["status"] == "done", (k, j)
@@ -203,6 +214,12 @@ def main() -> None:
             st0 = js["streams"][0]
             assert st0["codec_name"] == "vp9" and (st0["width"], st0["height"]) == (w, h) and st0["tags"]["alpha_mode"] == "1", st0
             assert float(js["format"]["duration"]) >= mind and it["kind"] == "broll" and it["meta"]["alpha"] and it["meta"]["thumb"], (k, js, it["meta"])
+        if "chart" in done:
+            a, b2 = enhance.probe(path_of(done["chart"]["items"][0])), done["chart2"]["items"][0]
+            assert (a["w"], a["h"]) == (854, 480) and 2.5 < a["dur"] < 4, a
+            pr = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height:stream_tags=alpha_mode", "-of", "json",
+                                            str(path_of(b2))], capture_output=True, text=True).stdout)["streams"][0]
+            assert pr["codec_name"] == "vp9" and (pr["width"], pr["height"]) == (480, 854) and b2["meta"]["alpha"] and b2["name"].startswith("📊"), (pr, b2)
         models = {m for m, _ in Fal.seen}
         assert models == {"fal-ai/latentsync", "fal-ai/trellis-2"}, models
         ls = next(b for m, b in Fal.seen if m == "fal-ai/latentsync")
@@ -210,7 +227,7 @@ def main() -> None:
         names = sorted(r[0] for r in con.execute("SELECT name FROM library WHERE source IN ('photoai','enhance','scenes','cloudai')"))
         print("library:", names)
         # the spend meter counted the paid calls
-        print("PASS photo (cut-out, eraser:", done["erase"]["engine"] + ", upscale), video (HD, slow-mo), shots → B-roll, lip-sync, image → 3D, Lottie → alpha webm")
+        print("PASS photo (cut-out, eraser:", done["erase"]["engine"] + ", upscale), video (HD, slow-mo), shots → B-roll, lip-sync, image → 3D, Lottie → alpha webm, Manim charts")
         print("ALL PASS")
     finally:
         proc.terminate()

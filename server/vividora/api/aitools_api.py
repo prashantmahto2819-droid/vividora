@@ -12,6 +12,8 @@ GET  /aitools/jobs/{id}         → progress + the new Library item(s)
 """
 from __future__ import annotations
 
+import re
+
 from starlette.requests import Request
 from starlette.routing import Route
 
@@ -19,7 +21,7 @@ from .. import db, queue, service
 from ..engine import cloudgpu, enhance, photoai
 from .deps import ApiError, body, ok, rate_limit, require
 
-KINDS = ("photoai", "enhance", "scenes", "cloudai", "lottie")
+KINDS = ("photoai", "enhance", "scenes", "cloudai", "lottie", "manim")
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 
 
@@ -52,6 +54,11 @@ def _view(j: dict | None) -> dict | None:
             "scenes": len(res.get("scenes") or []) if j["kind"] == "scenes" else None, "items": items, "created_at": j.get("created_at")}
 
 
+def _manim_ok() -> bool:
+    from ..engine import manimgen
+    return manimgen.available()["ok"]
+
+
 def _queue(user: dict, kind: str, payload: dict) -> dict:
     with db.tx() as c:
         tp = service.tools_project(c, user["workspace_id"])
@@ -75,6 +82,7 @@ async def state(request: Request, user: dict):
     return ok({"photo": {"models": photoai.status(), "labels": photoai.LABELS},
                "video": enhance.status(), "ops": enhance.OPS,
                "cloud": {"ready": cloudgpu.ready(), "lipsync_usd": meter.price("lipsync"), "image3d_usd": meter.price("image3d_cloud")},
+               "charts": {"ok": _manim_ok(), "templates": __import__("vividora.engine.manimgen", fromlist=["x"]).TEMPLATES},
                "jobs": [_view(j) for j in jobs]})
 
 
@@ -193,6 +201,45 @@ async def lottie_render(request: Request, user: dict):
     return _queue(user, "lottie", pl)
 
 
+@require("editor")
+async def chart(request: Request, user: dict):
+    """📊 Manim animated chart / explainer → Library B-roll (mp4, or alpha webm when theme=transparent)."""
+    rate_limit(request, "manim", 20, 10)
+    from ..engine import manimgen
+    b = await body(request)
+    tpl = b.get("template") if b.get("template") in manimgen.TEMPLATES else "BarChart"
+    its = []
+    for it in (b.get("items") or [])[:12]:
+        if not isinstance(it, dict):
+            continue
+        row = {"label": str(it.get("label") or "")[:60], "text": str(it.get("text") or "")[:80]}
+        try:
+            row["value"] = float(str(it.get("value", 0)).replace(",", "") or 0)
+        except ValueError:
+            row["value"] = 0.0
+        its.append(row)
+    if tpl == "Counter":
+        try:
+            float(str(b.get("value", "")).replace(",", ""))
+        except ValueError:
+            raise ApiError(422, "counter के लिए संख्या लिखें")
+    elif len(its) < (2 if tpl in ("BarChart", "LineChart", "Compare", "Donut") else 1):
+        raise ApiError(422, "कम से कम 2 lines (label, value) लिखें")
+
+    def col(k):
+        v = str(b.get(k) or "")
+        return v if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else ""
+
+    spec = {"template": tpl, "title": str(b.get("title") or "")[:90], "subtitle": str(b.get("subtitle") or "")[:90], "source": str(b.get("source") or "")[:60],
+            "items": its, "value": float(str(b.get("value") or 0).replace(",", "") or 0) if tpl == "Counter" else None, "label": str(b.get("label") or "")[:60],
+            "prefix": str(b.get("prefix") or "")[:6], "suffix": str(b.get("suffix") or "")[:10], "decimals": min(2, max(0, int(b.get("decimals") or 0))),
+            "theme": b.get("theme") if b.get("theme") in ("dark", "light", "transparent") else "dark", "accent": col("accent"), "bg": col("bg"),
+            "size": b.get("size") if b.get("size") in manimgen.SIZES else "16:9", "res": str(b.get("res") or "1080") if str(b.get("res")) in ("480", "720", "1080") else "1080",
+            "duration": min(20.0, max(2.0, float(b.get("duration") or 6))), "sort": bool(b.get("sort")), "font": str(b.get("font") or "Mukta")[:60],
+            "name": str(b.get("name") or b.get("title") or manimgen.TEMPLATES[tpl]["label"])[:80]}
+    return _queue(user, "manim", spec)
+
+
 @require("viewer")
 async def job_state(request: Request, user: dict):
     j = db.get("jobs", request.path_params["job_id"])
@@ -210,6 +257,7 @@ routes = [
     Route("/aitools/lipsync", lipsync, methods=["POST"]),
     Route("/aitools/image3d", image3d, methods=["POST"]),
     Route("/aitools/jobs/{job_id}", job_state),
+    Route("/aitools/chart", chart, methods=["POST"]),
     Route("/aitools/lottie", lottie_list),
     Route("/aitools/lottie", lottie_render, methods=["POST"]),
     Route("/aitools/lottie/starter/{key}", lottie_starter),

@@ -625,9 +625,9 @@ def after_job(c, job: dict, result: dict) -> None:
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 
-    elif kind == "lottie":
+    elif kind in ("lottie", "manim"):
         files = result.get("files") or []
-        f = next((x for x in files if x.get("kind") == "lottie"), None)
+        f = next((x for x in files if x.get("kind") == kind), None)
         if f and f.get("path"):
             from .api.library import _probe_meta
             pl = job.get("payload") or {}
@@ -637,15 +637,19 @@ def after_job(c, job: dict, result: dict) -> None:
             rel = str(base / f"{item_id[:8]}_{storage.safe_name(src.name)}")
             dst = storage.ensure_parent(rel)
             shutil.move(str(src), str(dst))
-            meta = {**_probe_meta(dst, "broll"), "alpha": True, "lottie": {k: pl.get(k) for k in ("starter", "library_id", "texts", "font", "tint")}}
-            pf = next((x for x in files if x.get("kind") == "lottie_poster"), None)
+            alpha = True if kind == "lottie" else bool(result.get("alpha"))
+            meta = {**_probe_meta(dst, "broll"), "alpha": alpha,
+                    kind: {k: pl.get(k) for k in (("starter", "library_id", "texts", "font", "tint") if kind == "lottie" else ("template", "title", "theme", "size"))}}
+            pf = next((x for x in files if x.get("kind") == f"{kind}_poster"), None)
             if pf and pf.get("path"):
                 trel = str(base / f"{item_id[:8]}_poster.png")
                 shutil.move(str(storage.abs_path(pf["path"])), str(storage.ensure_parent(trel)))
                 meta["thumb"] = trel
-            db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": "broll", "name": f"✨ {pl.get('name') or 'Lottie'} (पारदर्शी)"[:120],
-                                     "path": rel, "size": dst.stat().st_size, "mime": "video/webm", "meta": meta, "created_by": pl.get("user_id"),
-                                     "created_at": db.now(), "tags": "lottie,overlay,sticker", "source": "lottie", "license": "own", "scope": "ws"})
+            name = f"✨ {pl.get('name') or 'Lottie'} (पारदर्शी)" if kind == "lottie" else f"📊 {pl.get('name') or 'Chart'}" + (" (पारदर्शी)" if alpha else "")
+            db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": "broll", "name": name[:120],
+                                     "path": rel, "size": dst.stat().st_size, "mime": "video/webm" if alpha else "video/mp4", "meta": meta,
+                                     "created_by": pl.get("user_id"), "created_at": db.now(),
+                                     "tags": "lottie,overlay,sticker" if kind == "lottie" else "chart,manim,explainer", "source": kind, "license": "own", "scope": "ws"})
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 

@@ -46,6 +46,16 @@ RUN if [ "$WITH_ENHANCE" = "1" ]; then \
       && ln -sf "$B" /usr/local/bin/realesrgan-ncnn-vulkan && ln -sf /opt/rife/rife-ncnn-vulkan /usr/local/bin/rife-ncnn-vulkan; \
     fi
 
+# Manim (MIT) for 📊 animated charts: needs Pango/Cairo to build manimpango; build tools are removed again
+ARG WITH_MANIM=1
+RUN if [ "$WITH_MANIM" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends build-essential pkg-config libcairo2-dev libpango1.0-dev \
+      && pip install --no-cache-dir manim==0.22.1 \
+      && apt-get purge -y build-essential pkg-config libcairo2-dev libpango1.0-dev && apt-get autoremove -y \
+      && apt-get install -y --no-install-recommends libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
+      && rm -rf /var/lib/apt/lists/* && python -c "import manim, manimpango"; \
+    fi
+
 COPY vividora ./vividora
 COPY presets ./presets
 COPY fonts ./fonts

@@ -58,7 +58,7 @@ function formHtml() {
   const audios = lib.filter((x) => ["voice", "sfx", "music"].includes(x.kind) && !VIDEO_RE.test(x.name || ""));
   const vid = st.video || {}, ai = vid.video_ai || {};
   const tab = s.tab;
-  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["chart", "📊 Charts"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
   if (tab === "photo") return tabs + `
     <div class="sec"><h4>Photo चुनें</h4>${pick(photos, "photo_id", "Library में photo नहीं — Library में upload करें")}</div>
     <div class="sec"><h4>क्या करना है</h4>${chips("pop", [["cutout", "✂ Background हटाओ"], ["erase", "🩹 कुछ मिटाओ"], ["upscale", "🔍 बड़ा / HD करो"]])}
@@ -82,6 +82,7 @@ function formHtml() {
       <p class="hint">PySceneDetect हर camera-cut ढूँढता है। Montage भी अब clips को shot के बीच से नहीं काटता।</p></div>
     <div class="row"><button class="btn primary" id="ait-go">▶ Shots ढूँढो</button></div>`;
   if (tab === "lottie") return tabs + lottieHtml();
+  if (tab === "chart") return tabs + chartHtml();
   const cl = st.cloud || {};
   return tabs + `${cl.ready ? "" : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">fal.ai key नहीं है — <a href="#/api">API & Keys</a> में <b>FAL_KEY</b> डालें। ये models GPU पर चलते हैं (इस server में GPU नहीं), हर बार थोड़ा पैसा लगता है।</div>`}
     <div class="sec"><h4>${chips("gop", [["lipsync", "👄 Lip-sync (LatentSync)"], ["image3d", "🧊 Image → 3D (TRELLIS.2)"]])}</h4>
@@ -191,10 +192,53 @@ async function bigPreview() {
   A.big = lottie.loadAnimation({ container: big, renderer: "svg", loop: true, autoplay: true, animationData: customizeJS(d, o) });
 }
 
+// ---------------------------------------------------------------- 📊 Charts (Manim)
+const CH_EX = {
+  BarChart: { title: "भारत के सबसे बड़े राज्य", rows: "राजस्थान, 342\nमध्य प्रदेश, 308\nमहाराष्ट्र, 307\nउत्तर प्रदेश, 240\nगुजरात, 196", suffix: "" },
+  LineChart: { title: "Channel के views", rows: "2021, 12000\n2022, 45000\n2023, 38000\n2024, 120000\n2025, 260000", suffix: "" },
+  Counter: { title: "हमारा परिवार", value: "100000", label: "subscribers ❤" },
+  Timeline: { title: "भारत की यात्रा", rows: "1947, आज़ादी\n1950, संविधान लागू\n1969, ISRO बना\n2023, चंद्रयान-3" },
+  Compare: { title: "किसकी आबादी ज़्यादा?", rows: "भारत, 1438\nचीन, 1412", suffix: " करोड़" },
+  Donut: { title: "महीने का खर्च", rows: "किराया, 12000\nखाना, 8000\nTravel, 3000\nबचत, 7000", prefix: "₹" },
+  Steps: { title: "Channel बढ़ाने के 4 steps", rows: "रोज़ एक Short डालें\nThumbnail पर मेहनत करें\nपहले 5 सेकंड में hook\nComments का जवाब दें" },
+};
+function chartHtml() {
+  const c = A.st.charts || {}, s = A.s, ch = s.ch;
+  if (!c.ok) return `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">Manim इस server पर अभी नहीं है — एक बार update करें (Docker image में अपने-आप आता है)।</div>`;
+  const tpls = Object.entries(c.templates || {});
+  const fonts = (A.cat?.fonts || []).map((f) => f.family);
+  const t = ch.template;
+  return `<div class="sec"><h4>Chart का प्रकार</h4>${chips("chT", tpls.map(([k, v]) => [k, v.label]))}<p class="hint">${esc(c.templates?.[t]?.hint || "")}</p></div>
+  <div class="sec"><h4>लिखें</h4>
+    <div style="display:grid;gap:.4rem">
+      <input id="ch-title" placeholder="Title" value="${esc(ch.title)}">
+      <input id="ch-sub" placeholder="Subtitle (इकाई, जैसे: हज़ार वर्ग किमी)" value="${esc(ch.subtitle)}">
+      ${t === "Counter" ? `<div class="row"><input id="ch-value" placeholder="संख्या" value="${esc(ch.value)}" style="flex:1"><input id="ch-label" placeholder="नीचे का text" value="${esc(ch.label)}" style="flex:2"></div>`
+        : `<textarea id="ch-rows" rows="6" placeholder="${t === "Steps" ? "हर line एक step" : t === "Timeline" ? "साल, घटना — हर line" : "label, value — हर line"}">${esc(ch.rows)}</textarea>`}
+      ${t !== "Timeline" && t !== "Steps" ? `<div class="row"><input id="ch-prefix" placeholder="आगे (₹)" value="${esc(ch.prefix)}" style="width:6rem"><input id="ch-suffix" placeholder="पीछे (%, करोड़)" value="${esc(ch.suffix)}" style="width:9rem"><input id="ch-source" placeholder="स्रोत (optional)" value="${esc(ch.source)}" style="flex:1;min-width:8rem"></div>` : ""}
+    </div></div>
+  <div class="sec"><h4>Look</h4>${chips("chTheme", [["dark", "Dark"], ["light", "Light"], ["transparent", "पारदर्शी"]])}
+    <div class="row" style="margin-top:.45rem;font-size:.85rem">Accent <input type="color" id="ch-accent" value="${ch.accent}"> Font <select id="ch-font" style="max-width:200px">${fonts.map((f) => `<option ${ch.font === f ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
+      ${t === "BarChart" ? `<label class="row"><input type="checkbox" id="ch-sort" ${ch.sort ? "checked" : ""}> बड़े से छोटा</label>` : ""}</div>
+    <div style="margin-top:.45rem">${chips("chSize", [["16:9", "16:9"], ["9:16", "9:16 Reel"], ["1:1", "1:1"]])}</div>
+    <div style="margin-top:.35rem">${chips("chDur", [[4, "4 s"], [6, "6 s"], [8, "8 s"], [12, "12 s"]])}</div>
+    <p class="hint">Manim (3Blue1Brown वाला engine) — numbers 1,00,000 वाले भारतीय तरीके से। नतीजा Library → B-roll में।</p></div>
+  <div class="row"><button class="btn primary" id="ait-go">▶ Chart video बनाओ</button></div>`;
+}
+function chartFill(tpl) {
+  const ex = CH_EX[tpl] || {};
+  Object.assign(A.s.ch, { template: tpl, title: ex.title || "", subtitle: "", rows: ex.rows || "", value: ex.value || "", label: ex.label || "", prefix: ex.prefix || "", suffix: ex.suffix || "", source: "" });
+}
+function chartRead() {
+  const ch = A.s.ch, v = (id) => $("#" + id, A.root)?.value;
+  for (const [k, id] of [["title", "ch-title"], ["subtitle", "ch-sub"], ["rows", "ch-rows"], ["value", "ch-value"], ["label", "ch-label"], ["prefix", "ch-prefix"], ["suffix", "ch-suffix"], ["source", "ch-source"], ["accent", "ch-accent"], ["font", "ch-font"]]) { const x = v(id); if (x != null) ch[k] = x; }
+  const so = $("#ch-sort", A.root); if (so) ch.sort = so.checked;
+}
+
 function jobsHtml() {
   const jobs = A.st.jobs || [];
   if (!jobs.length) return `<p class="hint">यहाँ आपके AI काम दिखेंगे। नतीजा Library में नए item की तरह आता है — original वैसा ही रहता है।</p>`;
-  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", lipsync: "👄 Lip-sync", image3d: "🧊 3D", lottie: "✨ Lottie" };
+  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", lipsync: "👄 Lip-sync", image3d: "🧊 3D", lottie: "✨ Lottie", manim: "📊 Chart" };
   return jobs.map((j) => {
     const run = j.status === "queued" || j.status === "running";
     const res = (j.items || []).map((it) => it.kind === "image" ? `<a href="${it.url}" target="_blank"><img src="${it.url}" alt=""></a>` : it.kind === "3d_model" ? `<a class="btn small" href="#/blender3d">🧊 ${esc(it.name)}</a>` : `<video src="${it.url}" controls muted playsinline preload="metadata"></video>`).join("");
@@ -248,7 +292,12 @@ function brush() {
 function bind() {
   const r = A.root, s = A.s, ctx = A.ctx;
   $$("[data-tab]", r).forEach((b) => (b.onclick = () => { s.tab = b.dataset.tab; draw(); }));
-  $$("[data-set]", r).forEach((b) => (b.onclick = () => { s[b.dataset.set] = b.dataset.v; draw(); }));
+  $$("[data-set]", r).forEach((b) => (b.onclick = () => {
+    const k = b.dataset.set, v = b.dataset.v;
+    if (k.startsWith("ch")) { chartRead(); if (k === "chT") chartFill(v); else s.ch[{ chTheme: "theme", chSize: "size", chDur: "duration" }[k]] = v; s[k] = v; }
+    else s[k] = v;
+    draw();
+  }));
   $$("[data-pick]", r).forEach((b) => (b.onclick = () => { s[b.dataset.pick] = b.dataset.id; if (b.dataset.pick === "photo_id") s.mask = ""; draw(); }));
   const bgon = $("#ait-bgon", r); if (bgon) bgon.onchange = () => { s.bgOn = bgon.checked; draw(); };
   const bg = $("#ait-bg", r); if (bg) bg.oninput = () => { s.bg = bg.value; };
@@ -281,6 +330,17 @@ function bind() {
     } else if (s.tab === "shots") {
       if (!s.video_id) return ctx.toast("video चुनें");
       path = "/aitools/scenes"; body = { library_id: s.video_id, split: s.split };
+    } else if (s.tab === "chart") {
+      chartRead();
+      const ch = s.ch;
+      const items = String(ch.rows || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+        const m = l.match(/^(.*?)[,،|:\t]\s*([-\d.,]+)\s*$/);
+        if (ch.template === "Timeline") { const [a, ...b] = l.split(/[,|]/); return { label: a.trim(), text: b.join(",").trim() }; }
+        if (ch.template === "Steps") return { label: l };
+        return m ? { label: m[1].trim(), value: m[2].replace(/,/g, "") } : { label: l, value: 0 };
+      });
+      path = "/aitools/chart"; body = { template: ch.template, title: ch.title, subtitle: ch.subtitle, items, value: ch.value, label: ch.label, prefix: ch.prefix,
+        suffix: ch.suffix, source: ch.source, theme: ch.theme, accent: ch.accent, font: ch.font, size: ch.size, duration: +ch.duration, sort: ch.sort };
     } else if (s.tab === "lottie") {
       if (!s.lot) return ctx.toast("animation चुनें");
       const nm = s.lot.startsWith("starter:") ? (A.lot.starter.find((x) => "starter:" + x.key === s.lot) || {}).label : undefined;
@@ -315,7 +375,9 @@ function poll() {
 
 export async function mount(root, ctx) {
   css();
-  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1 } };
+  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1,
+    chT: "BarChart", chTheme: "dark", chSize: "16:9", chDur: 6, ch: { template: "BarChart", theme: "dark", size: "16:9", duration: 6, accent: "#f5a524", font: "Mukta", sort: false } } };
+  chartFill("BarChart");
   root.innerHTML = `<p class="hint">लोड हो रहा है…</p>`;
   const [st, lib, lot, cat] = await Promise.all([ctx.api("GET", "/aitools"), ctx.api("GET", "/library").catch(() => []),
     ctx.api("GET", "/aitools/lottie").catch(() => ({ starter: [], mine: [] })), loadCatalog(ctx.api).catch(() => ({ fonts: [] }))]);
