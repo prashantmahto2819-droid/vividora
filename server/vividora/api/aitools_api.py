@@ -6,6 +6,8 @@ POST /aitools/video             → {library_id, op: upscale|smooth|slowmo, scal
 POST /aitools/scenes            → {library_id, split?: bool, only?: [index]}   shots of a long video (PySceneDetect)
 POST /aitools/lipsync           → {library_id (video), audio_id}               LatentSync on fal.ai (paid)
 POST /aitools/image3d           → {library_id (image), resolution?}            TRELLIS.2 on fal.ai (paid)
+GET  /aitools/lottie            → our starter pack + the user's Lottie files;  GET /aitools/lottie/starter/{key} → its JSON
+POST /aitools/lottie            → {source: "starter:key" | library_id, texts, font, tint, size, loops, speed} → transparent webm
 GET  /aitools/jobs/{id}         → progress + the new Library item(s)
 """
 from __future__ import annotations
@@ -17,7 +19,7 @@ from .. import db, queue, service
 from ..engine import cloudgpu, enhance, photoai
 from .deps import ApiError, body, ok, rate_limit, require
 
-KINDS = ("photoai", "enhance", "scenes", "cloudai")
+KINDS = ("photoai", "enhance", "scenes", "cloudai", "lottie")
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 
 
@@ -46,7 +48,7 @@ def _view(j: dict | None) -> dict | None:
     src = db.get("library", pl.get("library_id") or "")
     return {"id": j["id"], "kind": j["kind"], "op": pl.get("op") or j["kind"], "status": j["status"], "progress": j.get("progress"),
             "message": j.get("message"), "error": (j.get("error") or "").strip().splitlines()[-1][:300] if j.get("error") else None,
-            "engine": res.get("engine"), "source": {"id": src["id"], "name": src["name"]} if src else None,
+            "engine": res.get("engine"), "source": {"id": src["id"], "name": src["name"]} if src else ({"id": "", "name": pl["name"]} if pl.get("name") else None),
             "scenes": len(res.get("scenes") or []) if j["kind"] == "scenes" else None, "items": items, "created_at": j.get("created_at")}
 
 
@@ -55,8 +57,8 @@ def _queue(user: dict, kind: str, payload: dict) -> dict:
         tp = service.tools_project(c, user["workspace_id"])
         busy = c.execute(f"SELECT COUNT(*) FROM jobs WHERE project_id = ? AND kind IN ({','.join('?' * len(KINDS))}) AND status IN ('queued','running')",
                          (tp["id"], *KINDS)).fetchone()[0]
-        if busy >= 8:
-            raise ApiError(409, "पहले के काम पूरे होने दें (8 से ज़्यादा line में नहीं)")
+        if busy >= 12:
+            raise ApiError(409, "पहले के काम पूरे होने दें (12 से ज़्यादा line में नहीं)")
         job = queue.enqueue(c, tp["id"], kind, {**payload, "user_id": user["id"]})
         service.log(c, user["workspace_id"], f"aitools.{kind}", user_id=user["id"], project_id=tp["id"],
                     detail={k: v for k, v in payload.items() if k != "mask"})
@@ -78,7 +80,7 @@ async def state(request: Request, user: dict):
 
 @require("editor")
 async def photo(request: Request, user: dict):
-    rate_limit(request, "aitools", 30)
+    rate_limit(request, "aitools", 30, 15)
     b = await body(request)
     it = _item(user, b.get("library_id"), ("image", "logo", "sticker", "frame"), "कोई photo चुनें")
     op = b.get("op") if b.get("op") in ("cutout", "erase", "upscale") else "cutout"
@@ -99,7 +101,7 @@ async def photo(request: Request, user: dict):
 
 @require("editor")
 async def video(request: Request, user: dict):
-    rate_limit(request, "aitools", 30)
+    rate_limit(request, "aitools", 30, 15)
     b = await body(request)
     it = _item(user, b.get("library_id"), ("broll", "music"), "कोई video चुनें")
     if _ext(it) not in VIDEO_EXT:
@@ -114,7 +116,7 @@ async def video(request: Request, user: dict):
 
 @require("editor")
 async def scenes(request: Request, user: dict):
-    rate_limit(request, "aitools", 30)
+    rate_limit(request, "aitools", 30, 15)
     b = await body(request)
     it = _item(user, b.get("library_id"), ("broll", "music"), "कोई video चुनें")
     if _ext(it) not in VIDEO_EXT:
@@ -126,7 +128,7 @@ async def scenes(request: Request, user: dict):
 
 @require("editor")
 async def lipsync(request: Request, user: dict):
-    rate_limit(request, "aitools", 10)
+    rate_limit(request, "aitools_gpu", 10)
     if not cloudgpu.ready():
         raise ApiError(422, "fal.ai key नहीं है — API & Keys में डालें")
     b = await body(request)
@@ -137,12 +139,58 @@ async def lipsync(request: Request, user: dict):
 
 @require("editor")
 async def image3d(request: Request, user: dict):
-    rate_limit(request, "aitools", 10)
+    rate_limit(request, "aitools_gpu", 10)
     if not cloudgpu.ready():
         raise ApiError(422, "fal.ai key नहीं है — API & Keys में डालें")
     b = await body(request)
     it = _item(user, b.get("library_id"), ("image", "logo", "sticker"), "कोई photo चुनें")
     return _queue(user, "cloudai", {"op": "image3d", "library_id": it["id"], "ext": _ext(it), "resolution": int(b.get("resolution") or 1024)})
+
+
+@require("viewer")
+async def lottie_list(request: Request, user: dict):
+    from ..engine import lottie as L
+    from .teams_api import visible_scopes
+    mine = db.rows(db.conn().execute("SELECT * FROM library WHERE workspace_id = ? AND kind = 'lottie' ORDER BY created_at DESC LIMIT 200",
+                                     (user["workspace_id"],)))
+    from .library import _view as lview
+    return ok({"starter": L.starter_index(), "mine": [lview(it) for it in mine if (it.get("scope") or "ws") in visible_scopes(user)]})
+
+
+@require("viewer")
+async def lottie_starter(request: Request, user: dict):
+    from starlette.responses import Response
+    from ..engine import lottie as L
+    key = request.path_params["key"]
+    p = L.starter_dir() / f"{key}.json"
+    if not key.replace("-", "").isalnum() or not p.exists():
+        raise ApiError(404, "animation नहीं मिला")
+    return Response(p.read_bytes(), media_type="application/json", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@require("editor")
+async def lottie_render(request: Request, user: dict):
+    rate_limit(request, "lottie", 30, 15)
+    from ..engine import lottie as L
+    b = await body(request)
+    src = str(b.get("source") or "")
+    pl: dict = {}
+    if src.startswith("starter:"):
+        key = src.split(":", 1)[1]
+        if not key.replace("-", "").isalnum() or not (L.starter_dir() / f"{key}.json").exists():
+            raise ApiError(404, "animation नहीं मिला")
+        pl["starter"] = key
+        name = next((x["label"] for x in L.starter_index() if x["key"] == key), key)
+    else:
+        it = _item(user, src, ("lottie",), "कोई Lottie (.json / .lottie) चुनें")
+        pl.update(library_id=it["id"], ext=_ext(it))
+        name = (it.get("name") or "lottie").rsplit(".", 1)[0]
+    texts = {str(int(k)): str(v)[:200] for k, v in (b.get("texts") or {}).items() if str(k).isdigit()}
+    tint = str(b.get("tint") or "")
+    pl.update(texts=texts, font=str(b.get("font") or "")[:80], tint=tint if len(tint) == 7 and tint.startswith("#") else "",
+              size=min(2160, max(256, int(b.get("size") or 1080))), loops=min(20, max(1, int(b.get("loops") or 1))),
+              speed=min(4.0, max(0.25, float(b.get("speed") or 1))), name=str(b.get("name") or name)[:80])
+    return _queue(user, "lottie", pl)
 
 
 @require("viewer")
@@ -162,4 +210,7 @@ routes = [
     Route("/aitools/lipsync", lipsync, methods=["POST"]),
     Route("/aitools/image3d", image3d, methods=["POST"]),
     Route("/aitools/jobs/{job_id}", job_state),
+    Route("/aitools/lottie", lottie_list),
+    Route("/aitools/lottie", lottie_render, methods=["POST"]),
+    Route("/aitools/lottie/starter/{key}", lottie_starter),
 ]

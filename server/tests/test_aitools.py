@@ -142,7 +142,7 @@ def main() -> None:
 
         from vividora.worker import client as wclient, cpu
         cl = wclient.ApiClient(base, env["WORKER_TOKEN"], "ait-test")
-        kinds = ["photoai", "enhance", "scenes", "cloudai"]
+        kinds = ["photoai", "enhance", "scenes", "cloudai", "lottie"]
         threading.Thread(target=wclient.run_loop, args=(cl, kinds, cpu.handle), kwargs={"poll": 0.4}, daemon=True).start()
 
         mask = Image.new("L", (640, 420), 0)
@@ -160,6 +160,17 @@ def main() -> None:
             "lipsync": api("POST", "/aitools/lipsync", {"library_id": clip["id"], "audio_id": voice["id"]}, expect=201)["job"],
             "image3d": api("POST", "/aitools/image3d", {"library_id": photo["id"]}, expect=201)["job"],
         }
+        lot = api("GET", "/aitools/lottie", expect=200)
+        assert len(lot["starter"]) >= 12 and any(x["key"] == "lower-third" and len(x["texts"]) == 2 for x in lot["starter"])
+        sj = urllib.request.urlopen(urllib.request.Request(f"{base}/api/aitools/lottie/starter/like", headers={"Authorization": f"Bearer {api.token}"}))
+        assert json.loads(sj.read())["layers"]
+        api("POST", "/aitools/lottie", {"source": "starter:nope"}, expect=404)
+        own = tmp / "mine.json"
+        own.write_bytes((SERVER / "starter" / "lottie" / "check.json").read_bytes())
+        mine = put_lib(api, "lottie", own)
+        jobs["lottie"] = api("POST", "/aitools/lottie", {"source": "starter:lower-third", "texts": {"0": "प्रशांत महतो", "1": "Vividora"}, "size": 640,
+                                                        "tint": "#22c55e"}, expect=201)["job"]
+        jobs["lottie2"] = api("POST", "/aitools/lottie", {"source": mine["id"], "size": 256, "loops": 2}, expect=201)["job"]
         done = {k: wait(api, j["id"]) for k, j in jobs.items()}
         for k, j in done.items():
             assert j["status"] == "done", (k, j)
@@ -184,6 +195,14 @@ def main() -> None:
         assert len(meta["scenes"]) == 2
         assert done["lipsync"]["items"][0]["kind"] == "broll" and done["lipsync"]["items"][0]["name"].endswith("lip-sync")
         assert done["image3d"]["items"][0]["kind"] == "3d_model"
+        for k, (w, h), mind in (("lottie", (640, 360), 3.9), ("lottie2", (256, 256), 3.9)):
+            it = done[k]["items"][0]
+            pr = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height:stream_tags=alpha_mode:format=duration", "-of", "json",
+                                 str(path_of(it))], capture_output=True, text=True)
+            js = json.loads(pr.stdout)
+            st0 = js["streams"][0]
+            assert st0["codec_name"] == "vp9" and (st0["width"], st0["height"]) == (w, h) and st0["tags"]["alpha_mode"] == "1", st0
+            assert float(js["format"]["duration"]) >= mind and it["kind"] == "broll" and it["meta"]["alpha"] and it["meta"]["thumb"], (k, js, it["meta"])
         models = {m for m, _ in Fal.seen}
         assert models == {"fal-ai/latentsync", "fal-ai/trellis-2"}, models
         ls = next(b for m, b in Fal.seen if m == "fal-ai/latentsync")
@@ -191,7 +210,7 @@ def main() -> None:
         names = sorted(r[0] for r in con.execute("SELECT name FROM library WHERE source IN ('photoai','enhance','scenes','cloudai')"))
         print("library:", names)
         # the spend meter counted the paid calls
-        print("PASS photo (cut-out, eraser:", done["erase"]["engine"] + ", upscale), video (HD, slow-mo), shots → B-roll, lip-sync, image → 3D")
+        print("PASS photo (cut-out, eraser:", done["erase"]["engine"] + ", upscale), video (HD, slow-mo), shots → B-roll, lip-sync, image → 3D, Lottie → alpha webm")
         print("ALL PASS")
     finally:
         proc.terminate()

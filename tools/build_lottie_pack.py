@@ -123,14 +123,11 @@ def subscribe():
 
 def like():
     op = 60
-    heart = [(0, 30), (-52, -18), (-30, -52), (0, -32), (30, -52), (52, -18)]
-    ins = [[0, 0], [0, 24], [-18, 0], [-6, -14], [-18, 0], [0, -24]]
-    outs = [[0, 0], [0, -24], [18, 0], [6, -14], [18, 0], [0, 24]]
-    # smooth heart built from 6 points: tip, left lobe, top-left, dip, top-right, right lobe
-    hp = {"ty": "sh", "ks": P({"v": [[0, 60], [-80, -10], [-42, -62], [0, -38], [42, -62], [80, -10]],
-                               "i": [[30, 26], [0, 30], [-26, 0], [-8, -16], [-22, 0], [0, -30]],
-                               "o": [[-30, 26], [0, -30], [22, 0], [8, -16], [26, 0], [0, 30]], "c": True}), "d": 1}
-    del heart, ins, outs
+    # the classic heart: two cubic segments, tip at the bottom, dip at the top
+    k = 1.7
+    hp = {"ty": "sh", "ks": P({"v": [[0, 30 * k], [0, -35 * k]],
+                               "o": [[-60 * k, -40 * k], [40 * k, -35 * k]],
+                               "i": [[60 * k, -40 * k], [-40 * k, -35 * k]], "c": True}), "d": 1}
     h = layer("heart", [group(hp, fill("#ff2d55"))], op=op,
               s=A([(0, [0, 0, 100]), (10, [125, 125, 100]), (16, [92, 92, 100]), (22, [100, 100, 100])], "inout"))
     burst = []
@@ -252,7 +249,7 @@ def countdown():
     for i, n in enumerate(("3", "2", "1")):
         t0 = i * FR
         layers.append(text_layer(f"TEXT {i + 1}", n, size=220, font="Poppins-Bold", color="#ffffff", op=t0 + FR, ip=t0, p=(256, 330),
-                                 s=A([(t0, [40, 40, 100]), (t0 + 10, [100, 100, 100]), (t0 + FR - 1, [112, 112, 100])], "back"),
+                                 s=A([(t0, [40, 40, 100]), (t0 + 10, [100, 100, 100]), (t0 + FR - 1, [106, 106, 100])], "out"),
                                  o=A([(t0, 0), (t0 + 6, 100), (t0 + FR - 6, 100), (t0 + FR - 1, 0)])))
     ring = layer("ring", [group(ellipse(380), stroke("#f5a524", 16), trim(A([(0, 100), (FR, 0)], "lin")), t=tr(r=-90))], op=FR)
     ring2 = layer("ring2", [group(ellipse(380), stroke("#f5a524", 16), trim(A([(FR, 100), (2 * FR, 0)], "lin")), t=tr(r=-90))], op=2 * FR, ip=FR)
@@ -264,7 +261,8 @@ def hindi_badge():
     op = 90
     box = layer("box", [group(rect(420, 120, 60), fill("#f5a524"))], op=op, s=A([(0, [0, 0, 100]), (14, [100, 100, 100])], "back"))
     t = text_layer("TEXT 1", "नया वीडियो", size=60, font="Mukta-Bold", color="#111827", op=op, p=(256, 276), s=pop(6))
-    shine = layer("shine", [group(rect(40, 160, 0), fill("#ffffff", 55), t=tr(p=A([(20, [-260, 0]), (44, [260, 0])], "inout"), r=20))], op=op)
+    shine = layer("shine", [group(rect(26, 96, 0), fill("#ffffff", 50),
+                                  t=tr(p=A([(20, [-150, 0]), (44, [150, 0])], "inout"), r=18, o=A([(18, 0), (22, 100), (40, 100), (46, 0)], "lin")))], op=op)
     return comp("hindi-badge", 512, 512, op, [shine, t, box], ("Mukta-Bold",))
 
 

@@ -518,6 +518,34 @@ def handle(client: ApiClient, job: dict, project: dict, assets: list[dict]) -> d
             up = client.upload(job["id"], out, "cloudai", "model")
             return {"op": "image3d", "files": [{"kind": "cloudai", "path": up["path"], "mime": "model/gltf-binary"}]}
 
+        if kind == "lottie":
+            # Lottie → transparent webm (engine/lottie: lottie-web in headless Chromium), texts / font / colour customised
+            from ..api import fonts_api
+            from ..engine import lottie as L
+            pl = job["payload"] or {}
+            prog = _progress(client, job["id"])
+            if pl.get("starter"):
+                anim = L.load(L.starter_dir() / f"{pl['starter']}.json")
+            else:
+                anim = L.load(client.download_library(pl["library_id"], tmp / "src" / ("a" + (pl.get("ext") or ".json"))))
+            cat = [*fonts_api.gen_catalog(), *fonts_api.catalog()]
+
+            def fam_file(family):
+                e = next((c for c in cat if c["family"] == family), None)
+                if not e:
+                    return None
+                f = (e.get("files") or {})
+                return fonts_api.font_path(f.get("bold") or f.get("regular") or next(iter(f.values()), ""))
+
+            font = (pl["font"], "") if pl.get("font") and fam_file(pl["font"]) else None
+            anim = L.customize(anim, texts_in=pl.get("texts") or {}, font=font, tint=pl.get("tint") or None, hindi_font=("Mukta", ""))
+            r = L.render(anim, tmp / "lot", size=int(pl.get("size") or 1080), loops=int(pl.get("loops") or 1), speed=float(pl.get("speed") or 1),
+                         font_resolver=fam_file, on_progress=prog)
+            up = client.upload(job["id"], r["file"], "lottie", pl.get("name") or "lottie")
+            pu = client.upload(job["id"], r["poster"], "lottie_poster", "poster")
+            return {"w": r["w"], "h": r["h"], "duration": r["duration"], "files": [{"kind": "lottie", "path": up["path"], "mime": "video/webm"},
+                                                                                {"kind": "lottie_poster", "path": pu["path"], "mime": "image/png"}]}
+
         if kind == "enhance":
             # video upscale / smooth / slow-motion (engine/enhance: Real-ESRGAN + RIFE on a Vulkan GPU, else ffmpeg)
             from ..engine import enhance
@@ -951,7 +979,7 @@ def main() -> None:
     from ..engine import blender3d as _b3
     if _b3.available()["ok"]:
         kinds.append("blender3d")  # only a worker that has Blender takes the 3D renders
-    kinds += ["photoai", "enhance", "scenes"]
+    kinds += ["photoai", "enhance", "scenes", "lottie"]
     if os.getenv("FAL_KEY"):
         kinds.append("cloudai")  # LatentSync / TRELLIS.2 on fal.ai
     # lanes: a "quick" worker only takes the short pipeline steps, so a new upload's transcript / cuts / plan

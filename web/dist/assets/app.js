@@ -1191,7 +1191,7 @@ const LIBCATS = [
   ["all", "सब", null], ["music", "Music", { kind: "music" }], ["sfx", "SFX", { kind: "sfx" }], ["popup", "Popups और CTA", { tag: "popup" }],
   ["emoji", "Emoji", { tag: "emoji" }], ["social", "Social icons", { tag: "social" }], ["shape", "Arrows और shapes", { tag: "shape" }],
   ["frame", "Frames", { kind: "frame" }], ["broll", "B-roll और backgrounds", { kind: "broll" }], ["image", "Images", { kind: "image" }],
-  ["lut", "LUTs", { kind: "lut" }], ["logo", "Logos", { kind: "logo" }], ["mine", "मेरे uploads", { source: "upload" }],
+  ["lut", "LUTs", { kind: "lut" }], ["logo", "Logos", { kind: "logo" }], ["lottie", "Lottie", { kind: "lottie" }], ["mine", "मेरे uploads", { source: "upload" }],
 ];
 const MOODS = ["motivational", "emotional", "lofi", "upbeat", "cinematic", "story", "energetic", "news"];
 function libFilter(x) {
@@ -1334,7 +1334,7 @@ function libraryView() {
     <p class="muted small">हर project और Autopilot यहीं से music, SFX, stickers, frames और LUTs लेता है। सब free और licence-safe है — हर item पर उसका licence लिखा है। Starter pack Vividora का अपना है (CC0), साथ में Noto Emoji (Apache) और Simple Icons (CC0)।</p>
     <div class="libtabs"><button class="${!["web", "trending", "shapes", "ai"].includes(S.libMode) ? "on" : ""}" data-lm="mine">मेरी library (${all.length})</button><button class="${S.libMode === "web" ? "on" : ""}" data-lm="web">Free online खोजें</button><button class="${S.libMode === "trending" ? "on" : ""}" data-lm="trending">Trending Music</button>${canEdit ? `<button class="${S.libMode === "ai" ? "on" : ""}" data-lm="ai">🤖 AI music · SFX</button><button class="${S.libMode === "shapes" ? "on" : ""}" data-lm="shapes">◆ Shapes बनाएँ</button>` : ""}</div>
     ${S.libMode === "web" ? libWebView() : S.libMode === "trending" ? libTrendingView() : S.libMode === "shapes" ? libShapesView() : S.libMode === "ai" ? libAiView() : `<div class="libbar"><input id="lib-q" placeholder="खोजें — जैसे fire, subscribe, whoosh, frame" value="${esc(S.libQ || "")}">
-      ${canEdit ? `<select id="lib-upkind" title="Upload किस category में हो">${["music", "sfx", "sticker", "image", "broll", "frame", "logo", "lut", "voice"].map((k) => `<option ${S.libUpKind === k ? "selected" : ""}>${k}</option>`).join("")}</select>` : ""}</div>
+      ${canEdit ? `<select id="lib-upkind" title="Upload किस category में हो">${["music", "sfx", "sticker", "image", "broll", "frame", "logo", "lut", "voice", "lottie"].map((k) => `<option ${S.libUpKind === k ? "selected" : ""}>${k}</option>`).join("")}</select>` : ""}</div>
     <div class="libcats libscopes"><button class="${!S.libScope ? "on" : ""}" data-lscope="">📚 सब folders</button>${libScopes().map((sc) => `<button class="${S.libScope === sc.id ? "on" : ""}" data-lscope="${esc(sc.id)}">${esc(sc.label)} <i>${all.filter((x) => (x.scope || "ws") === sc.id).length}</i></button>`).join("")}
       ${canEdit ? `<span class="small muted" style="align-self:center;margin-left:.4rem">Upload जाएगा: <b>${esc(libScopeLabel(libUpScope()))}</b></span>` : ""}</div>
     <div class="libcats">${LIBCATS.map(([k, l]) => `<button class="${(S.libCat || "all") === k ? "on" : ""}" data-cat="${k}">${l} <i>${counts[k]}</i></button>`).join("")}</div>

@@ -1,6 +1,8 @@
 // 🪄 AI Tools — open-source models on the Library's photos and videos. Every run makes a NEW Library item.
 // Photo: background हटाओ (IS-Net / BiRefNet), मिटाओ (LaMa), बड़ा करो (Real-ESRGAN) · Video: HD, smooth 60fps, slow-mo (Real-ESRGAN / RIFE)
 // Shots: PySceneDetect · GPU (fal.ai, paid): LatentSync lip-sync, TRELLIS.2 image → 3D
+import { loadCatalog } from "./fonts.js";
+
 let A = null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -56,7 +58,7 @@ function formHtml() {
   const audios = lib.filter((x) => ["voice", "sfx", "music"].includes(x.kind) && !VIDEO_RE.test(x.name || ""));
   const vid = st.video || {}, ai = vid.video_ai || {};
   const tab = s.tab;
-  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${[["photo", "📷 Photo"], ["video", "🎬 Video"], ["shots", "✂ Shots"], ["lottie", "✨ Lottie"], ["gpu", "☁ GPU models"]].map(([t, l]) => `<button type="button" class="btn${tab === t ? "" : " quiet"}" data-tab="${t}">${l}</button>`).join("")}</div>`;
   if (tab === "photo") return tabs + `
     <div class="sec"><h4>Photo चुनें</h4>${pick(photos, "photo_id", "Library में photo नहीं — Library में upload करें")}</div>
     <div class="sec"><h4>क्या करना है</h4>${chips("pop", [["cutout", "✂ Background हटाओ"], ["erase", "🩹 कुछ मिटाओ"], ["upscale", "🔍 बड़ा / HD करो"]])}
@@ -79,6 +81,7 @@ function formHtml() {
     <div class="sec"><h4>Shots</h4><label class="row" style="font-size:.88rem"><input type="checkbox" id="ait-split" ${s.split ? "checked" : ""}> हर shot को अलग B-roll clip बनाओ</label>
       <p class="hint">PySceneDetect हर camera-cut ढूँढता है। Montage भी अब clips को shot के बीच से नहीं काटता।</p></div>
     <div class="row"><button class="btn primary" id="ait-go">▶ Shots ढूँढो</button></div>`;
+  if (tab === "lottie") return tabs + lottieHtml();
   const cl = st.cloud || {};
   return tabs + `${cl.ready ? "" : `<div class="sec" style="border-color:var(--amber-line);background:var(--amber-soft)">fal.ai key नहीं है — <a href="#/api">API & Keys</a> में <b>FAL_KEY</b> डालें। ये models GPU पर चलते हैं (इस server में GPU नहीं), हर बार थोड़ा पैसा लगता है।</div>`}
     <div class="sec"><h4>${chips("gop", [["lipsync", "👄 Lip-sync (LatentSync)"], ["image3d", "🧊 Image → 3D (TRELLIS.2)"]])}</h4>
@@ -88,10 +91,110 @@ function formHtml() {
     <div class="row"><button class="btn primary" id="ait-go" ${cl.ready ? "" : "disabled"}>▶ चलाओ</button></div>`;
 }
 
+// ---------------------------------------------------------------- ✨ Lottie
+const DEVA = /[\u0900-\u097F]/;
+let lotLib = null;
+function lottieLib() {
+  if (window.lottie) return Promise.resolve(window.lottie);
+  if (!lotLib) lotLib = new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "/assets/vendor/lottie.min.js"; sc.onload = () => res(window.lottie); sc.onerror = rej; document.head.appendChild(sc); });
+  return lotLib;
+}
+async function lotData(src) {
+  A.lotCache = A.lotCache || {};
+  if (!A.lotCache[src]) {
+    const url = src.startsWith("starter:") ? `/api/aitools/lottie/starter/${src.slice(8)}` : (A.lot.mine.find((x) => x.id === src) || {}).url;
+    const r = await fetch(url, { headers: { authorization: "Bearer " + A.ctx.S.token } });
+    if (!r.ok) throw new Error("animation नहीं खुली");
+    const buf = await r.arrayBuffer();
+    const b = new Uint8Array(buf);
+    if (b[0] === 0x50 && b[1] === 0x4b) throw new Error(".lottie (zip) का preview यहाँ नहीं — render करने पर बनेगा");
+    A.lotCache[src] = JSON.parse(new TextDecoder().decode(buf));
+  }
+  return A.lotCache[src];
+}
+function hsv(r, g, b) { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let h = 0; if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [((h * 60) + 360) % 360 / 360, mx ? d / mx : 0, mx]; }
+function rgbOf(h, s, v) { const f = (n) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; }
+function customizeJS(anim, o) {
+  const a = JSON.parse(JSON.stringify(anim));
+  const tls = (a.layers || []).filter((l) => l.ty === 5);
+  a.fonts = a.fonts || { list: [] }; a.fonts.list = a.fonts.list || [];
+  tls.forEach((l, i) => {
+    const doc = l.t.d.k, nw = o.texts?.[i];
+    let fam = o.font || (DEVA.test(nw ?? doc[0].s.t) ? "Mukta" : "");
+    doc.forEach((kf) => {
+      if (nw != null) kf.s.t = String(nw).replace(/\n/g, "\r");
+      if (fam) { const nm = "VD-" + fam.replace(/[^A-Za-z0-9]/g, ""); kf.s.f = nm; if (!a.fonts.list.some((f) => f.fName === nm)) a.fonts.list.push({ fName: nm, fFamily: fam, fStyle: "Regular", ascent: 75 }); }
+    });
+  });
+  if (o.tint) {
+    const t = o.tint, [th, ts] = hsv(parseInt(t.slice(1, 3), 16) / 255, parseInt(t.slice(3, 5), 16) / 255, parseInt(t.slice(5, 7), 16) / 255);
+    const fix = (c) => { const [h, sat, v] = hsv(c[0], c[1], c[2]); if (sat < 0.22) return c; return [...rgbOf(th, Math.min(1, sat * 0.35 + ts * 0.65), v), ...c.slice(3)]; };
+    const walk = (n) => { if (Array.isArray(n)) return n.forEach(walk); if (!n || typeof n !== "object") return; if ((n.ty === "fl" || n.ty === "st") && n.c) { if (n.c.a === 1) (n.c.k || []).forEach((kf) => { for (const key of ["s", "e"]) if (Array.isArray(kf[key])) kf[key] = fix(kf[key]); }); else if (Array.isArray(n.c.k)) n.c.k = fix(n.c.k); } Object.values(n).forEach(walk); };
+    walk(a.layers); (a.assets || []).forEach((x) => walk(x.layers || []));
+  }
+  return a;
+}
+function lottieHtml() {
+  const L = A.lot, s = A.s;
+  if (!L) return `<p class="hint">लोड हो रहा है…</p>`;
+  const tiles = [...L.starter.map((x) => ({ src: "starter:" + x.key, name: x.label })), ...L.mine.map((x) => ({ src: x.id, name: x.name }))];
+  const cur = s.lot;
+  const fonts = (A.cat?.fonts || []).map((f) => f.family);
+  return `<div class="sec"><h4>Animation चुनें <span class="hint">(${L.starter.length} हमारे अपने + आपके uploads)</span></h4>
+    <div class="pick ait-lots">${tiles.map((t) => `<button type="button" data-lot="${esc(t.src)}" class="${cur === t.src ? "on" : ""}" title="${esc(t.name)}"><div class="lotp" data-lsrc="${esc(t.src)}" style="aspect-ratio:1;background:repeating-conic-gradient(#2a2f3a 0 25%,#353b48 0 50%) 50%/12px 12px"></div><span>${esc(t.name)}</span></button>`).join("")}</div>
+    <div class="row" style="margin-top:.45rem"><label class="btn small">⬆ अपना Lottie (.json / .lottie)<input type="file" accept=".json,.lottie,application/json" id="ait-uplot" hidden></label>
+    <a class="small" href="https://lottiefiles.com/free-animations" target="_blank" rel="noopener">LottieFiles पर free animations ↗</a></div></div>
+  ${cur ? `<div class="sec"><h4>Preview</h4><div id="ait-lotbig" style="max-width:420px;margin:auto;background:repeating-conic-gradient(#2a2f3a 0 25%,#353b48 0 50%) 50%/16px 16px;border-radius:10px"></div>
+    <div id="ait-lottexts" style="margin-top:.5rem;display:grid;gap:.35rem"></div>
+    <div class="row" style="margin-top:.45rem;font-size:.85rem">Font <select id="ait-lotfont" style="max-width:220px"><option value="">(जैसा है / हिंदी हो तो Mukta)</option>${fonts.map((f) => `<option ${s.lotFont === f ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
+      <label class="row"><input type="checkbox" id="ait-lottint" ${s.lotTintOn ? "checked" : ""}> रंग बदलो</label>${s.lotTintOn ? `<input type="color" id="ait-lotcol" value="${s.lotTint}">` : ""}</div>
+    <div style="margin-top:.45rem">${chips("lotSize", [[512, "512px"], [1080, "1080px"], [1920, "1920px"]])}</div>
+    <div style="margin-top:.35rem">${chips("lotLoops", [[1, "1 बार"], [2, "2 बार"], [3, "3 बार"], [5, "5 बार"]])}</div>
+    <div style="margin-top:.35rem">${chips("lotSpeed", [[0.5, "धीमा"], [1, "normal"], [1.5, "तेज़"]])}</div>
+    <p class="hint">पारदर्शी video (webm) बनकर Library → B-roll में आएगा — editor में किसी भी video के ऊपर लगाएँ।</p></div>
+  <div class="row"><button class="btn primary" id="ait-go">▶ Video बनाओ</button></div>` : ""}`;
+}
+const players = [];
+function killPlayers() { while (players.length) { try { players.pop().destroy(); } catch {} } }
+async function mountLottie() {
+  killPlayers();
+  const lottie = await lottieLib().catch(() => null);
+  if (!lottie || !A || A.s.tab !== "lottie") return;
+  const io = new IntersectionObserver((es) => es.forEach(async (e) => {
+    if (!e.isIntersecting || e.target.dataset.on) return;
+    e.target.dataset.on = "1";
+    try { const d = await lotData(e.target.dataset.lsrc); players.push(lottie.loadAnimation({ container: e.target, renderer: "svg", loop: true, autoplay: true, animationData: customizeJS(d, {}) })); } catch { e.target.textContent = "✨"; }
+  }), { root: null });
+  $$(".lotp", A.root).forEach((el) => io.observe(el));
+  A.lotIO = io;
+  const big = $("#ait-lotbig", A.root);
+  if (!big || !A.s.lot) return;
+  let d;
+  try { d = await lotData(A.s.lot); } catch (e) { big.innerHTML = `<p class="hint" style="padding:1rem">${esc(e.message)}</p>`; return; }
+  const tl = (d.layers || []).filter((l) => l.ty === 5);
+  const box = $("#ait-lottexts", A.root);
+  if (box && !box.dataset.done) {
+    box.dataset.done = "1";
+    box.innerHTML = tl.map((l, i) => `<label class="row" style="font-size:.85rem">${esc(l.nm || "TEXT " + (i + 1))} <input data-lt="${i}" value="${esc(A.s.lotTexts[i] ?? String(l.t.d.k[0].s.t).replace(/\r/g, "\n"))}" style="flex:1;min-width:0"></label>`).join("") || `<p class="hint">इस animation में बदलने वाला text नहीं है।</p>`;
+    $$("[data-lt]", box).forEach((inp) => (inp.oninput = () => { A.s.lotTexts[inp.dataset.lt] = inp.value; clearTimeout(A.lotT); A.lotT = setTimeout(bigPreview, 250); }));
+  }
+  bigPreview();
+}
+async function bigPreview() {
+  const big = $("#ait-lotbig", A?.root || document); if (!big) return;
+  const lottie = await lottieLib(), d = await lotData(A.s.lot);
+  const o = { texts: A.s.lotTexts, font: A.s.lotFont, tint: A.s.lotTintOn ? A.s.lotTint : "" };
+  const fam = [o.font, "Mukta", ...((d.fonts?.list || []).map((f) => f.fFamily))].filter(Boolean);
+  await Promise.all(fam.map((f) => document.fonts.load(`40px "${f}"`, "अA").catch(() => {})));
+  if (A.big) { try { A.big.destroy(); } catch {} }
+  big.innerHTML = "";
+  A.big = lottie.loadAnimation({ container: big, renderer: "svg", loop: true, autoplay: true, animationData: customizeJS(d, o) });
+}
+
 function jobsHtml() {
   const jobs = A.st.jobs || [];
   if (!jobs.length) return `<p class="hint">यहाँ आपके AI काम दिखेंगे। नतीजा Library में नए item की तरह आता है — original वैसा ही रहता है।</p>`;
-  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", lipsync: "👄 Lip-sync", image3d: "🧊 3D" };
+  const L = { cutout: "✂ Background", erase: "🩹 मिटाया", upscale: "🔍 HD", smooth: "〰 Smooth", slowmo: "🐢 Slow-mo", scenes: "✂ Shots", lipsync: "👄 Lip-sync", image3d: "🧊 3D", lottie: "✨ Lottie" };
   return jobs.map((j) => {
     const run = j.status === "queued" || j.status === "running";
     const res = (j.items || []).map((it) => it.kind === "image" ? `<a href="${it.url}" target="_blank"><img src="${it.url}" alt=""></a>` : it.kind === "3d_model" ? `<a class="btn small" href="#/blender3d">🧊 ${esc(it.name)}</a>` : `<video src="${it.url}" controls muted playsinline preload="metadata"></video>`).join("");
@@ -103,7 +206,7 @@ function jobsHtml() {
   }).join("");
 }
 
-function draw() { const f = $("#ait-form", A.root); if (f) { f.innerHTML = formHtml(); bind(); } }
+function draw() { const f = $("#ait-form", A.root); if (f) { killPlayers(); A.lotIO?.disconnect(); f.innerHTML = formHtml(); bind(); if (A.s.tab === "lottie") mountLottie(); } }
 function drawJobs() { const j = $("#ait-jobs", A.root); if (j) j.innerHTML = jobsHtml(); }
 
 function brush() {
@@ -151,6 +254,20 @@ function bind() {
   const bg = $("#ait-bg", r); if (bg) bg.oninput = () => { s.bg = bg.value; };
   const sp = $("#ait-split", r); if (sp) sp.onchange = () => { s.split = sp.checked; };
   const br = $("#ait-brush", r); if (br) br.onclick = brush;
+  $$("[data-lot]", r).forEach((b) => (b.onclick = () => { if (s.lot !== b.dataset.lot) { s.lot = b.dataset.lot; s.lotTexts = {}; } draw(); }));
+  const lf = $("#ait-lotfont", r); if (lf) lf.onchange = () => { s.lotFont = lf.value; bigPreview(); };
+  const lt = $("#ait-lottint", r); if (lt) lt.onchange = () => { s.lotTintOn = lt.checked; draw(); };
+  const lc = $("#ait-lotcol", r); if (lc) lc.oninput = () => { s.lotTint = lc.value; clearTimeout(A.lotT); A.lotT = setTimeout(bigPreview, 200); };
+  const ul = $("#ait-uplot", r);
+  if (ul) ul.onchange = async () => {
+    const file = ul.files[0]; if (!file) return;
+    try {
+      ctx.toast("upload हो रहा है…");
+      const res = await fetch(`/api/library?kind=lottie&filename=${encodeURIComponent(file.name.replace(/[^\w.\-]+/g, "_"))}`, { method: "PUT", headers: { authorization: "Bearer " + ctx.S.token, "content-type": "application/octet-stream" }, body: file });
+      const d = await res.json(); if (!res.ok) throw new Error(d.error || "upload नहीं हुआ");
+      A.lot = await ctx.api("GET", "/aitools/lottie"); s.lot = d.id; s.lotTexts = {}; draw();
+    } catch (e) { ctx.toast(e.message); }
+  };
   const go = $("#ait-go", r);
   if (go) go.onclick = async () => {
     let path, body;
@@ -164,6 +281,10 @@ function bind() {
     } else if (s.tab === "shots") {
       if (!s.video_id) return ctx.toast("video चुनें");
       path = "/aitools/scenes"; body = { library_id: s.video_id, split: s.split };
+    } else if (s.tab === "lottie") {
+      if (!s.lot) return ctx.toast("animation चुनें");
+      const nm = s.lot.startsWith("starter:") ? (A.lot.starter.find((x) => "starter:" + x.key === s.lot) || {}).label : undefined;
+      path = "/aitools/lottie"; body = { source: s.lot, texts: s.lotTexts, font: s.lotFont, tint: s.lotTintOn ? s.lotTint : "", size: +s.lotSize, loops: +s.lotLoops, speed: +s.lotSpeed, name: nm };
     } else if (s.gop === "lipsync") {
       if (!s.video_id || !s.audio_id) return ctx.toast("video और आवाज़ दोनों चुनें");
       path = "/aitools/lipsync"; body = { library_id: s.video_id, audio_id: s.audio_id };
@@ -194,13 +315,15 @@ function poll() {
 
 export async function mount(root, ctx) {
   css();
-  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "" } };
+  A = { root, ctx, s: { tab: "photo", pop: "cutout", model: "fast", bgOn: false, bg: "#ffffff", scale: 2, factor: 2, vop: "upscale", split: true, gop: "lipsync", photo_id: "", video_id: "", audio_id: "", mask: "", lot: "", lotTexts: {}, lotFont: "", lotTintOn: false, lotTint: "#0a84ff", lotSize: 1080, lotLoops: 1, lotSpeed: 1 } };
   root.innerHTML = `<p class="hint">लोड हो रहा है…</p>`;
-  const [st, lib] = await Promise.all([ctx.api("GET", "/aitools"), ctx.api("GET", "/library").catch(() => [])]);
+  const [st, lib, lot, cat] = await Promise.all([ctx.api("GET", "/aitools"), ctx.api("GET", "/library").catch(() => []),
+    ctx.api("GET", "/aitools/lottie").catch(() => ({ starter: [], mine: [] })), loadCatalog(ctx.api).catch(() => ({ fonts: [] }))]);
   if (!A) return;
-  A.st = st; A.lib = Array.isArray(lib) ? lib : lib.items || [];
+  A.st = st; A.lib = Array.isArray(lib) ? lib : lib.items || []; A.lot = lot; A.cat = cat;
+  if (/#\/aitools\/lottie/.test(location.hash)) A.s.tab = "lottie";
   root.innerHTML = `<div class="ait"><div id="ait-form"></div><div><div class="sec"><h4>🪄 नतीजे</h4><p class="hint" style="margin-top:0">सब open-source models — photo वाले इसी server के CPU पर मुफ़्त; ☁ वाले rented GPU पर।</p></div><div id="ait-jobs"></div></div></div>`;
   draw(); drawJobs(); poll();
 }
 
-export function unmount() { clearTimeout(pollT); $(".ait-brush")?.remove(); A = null; }
+export function unmount() { clearTimeout(pollT); killPlayers(); A?.lotIO?.disconnect(); try { A?.big?.destroy(); } catch {} $(".ait-brush")?.remove(); A = null; }

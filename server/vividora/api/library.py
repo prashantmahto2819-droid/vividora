@@ -34,6 +34,7 @@ KINDS = {
     "lut": {".cube"},
     "font": {".ttf", ".otf"},
     "voice": {".mp3", ".wav", ".m4a"},
+    "lottie": {".json", ".lottie"},  # Lottie animations → AI Tools ✨ Lottie renders them to transparent video
 }
 MAX_SIZE = 2 * 1024 ** 3
 

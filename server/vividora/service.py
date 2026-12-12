@@ -625,6 +625,30 @@ def after_job(c, job: dict, result: dict) -> None:
             db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
         return
 
+    elif kind == "lottie":
+        files = result.get("files") or []
+        f = next((x for x in files if x.get("kind") == "lottie"), None)
+        if f and f.get("path"):
+            from .api.library import _probe_meta
+            pl = job.get("payload") or {}
+            src = storage.abs_path(f["path"])
+            item_id = db.new_id()
+            base = Path(f"ws_{project['workspace_id']}") / "library" / "broll"
+            rel = str(base / f"{item_id[:8]}_{storage.safe_name(src.name)}")
+            dst = storage.ensure_parent(rel)
+            shutil.move(str(src), str(dst))
+            meta = {**_probe_meta(dst, "broll"), "alpha": True, "lottie": {k: pl.get(k) for k in ("starter", "library_id", "texts", "font", "tint")}}
+            pf = next((x for x in files if x.get("kind") == "lottie_poster"), None)
+            if pf and pf.get("path"):
+                trel = str(base / f"{item_id[:8]}_poster.png")
+                shutil.move(str(storage.abs_path(pf["path"])), str(storage.ensure_parent(trel)))
+                meta["thumb"] = trel
+            db.insert(c, "library", {"id": item_id, "workspace_id": project["workspace_id"], "kind": "broll", "name": f"✨ {pl.get('name') or 'Lottie'} (पारदर्शी)"[:120],
+                                     "path": rel, "size": dst.stat().st_size, "mime": "video/webm", "meta": meta, "created_by": pl.get("user_id"),
+                                     "created_at": db.now(), "tags": "lottie,overlay,sticker", "source": "lottie", "license": "own", "scope": "ws"})
+            db.update(c, "jobs", job["id"], {"result": {**result, "library_id": item_id}})
+        return
+
     elif kind == "cloudai":
         f = next((x for x in (result.get("files") or []) if x.get("kind") == "cloudai"), None)
         if f and f.get("path"):

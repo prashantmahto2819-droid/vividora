@@ -11,11 +11,16 @@ Menu → Design · आवाज़ · 3D → **AI Tools** (`#/aitools`). Library
 | 🎬 Video | HD (2× / 4×, 4K तक) | Real-ESRGAN ncnn-Vulkan — नहीं तो ffmpeg (denoise + Lanczos + sharpen) | GPU (RX 580 भी) / CPU |
 | 🎬 Video | Smooth 60fps, Slow-motion 2×/4× | RIFE v4.6 ncnn-Vulkan (MIT) — नहीं तो ffmpeg motion-interpolation | GPU / CPU |
 | ✂ Shots | लंबे video / reel के हर camera-cut को अलग B-roll clip | PySceneDetect (BSD-3) | CPU |
+| ✨ Lottie | Animated stickers / buttons / नाम पट्टी → पारदर्शी video (webm); text (हिंदी भी), font, रंग, size, कितनी बार, speed बदलें | lottie-web (MIT) + हमारा अपना 14 animations का pack; अपनी .json / .lottie भी upload | CPU |
 | ☁ GPU | 👄 Lip-sync — होंठ नई आवाज़ से मिलें (dubbing) | LatentSync (Apache-2.0) on fal.ai, ~$0.20 / clip (40 s तक) | rented GPU |
 | ☁ GPU | 🧊 Image → 3D (.glb) | TRELLIS.2 (Microsoft) on fal.ai | rented GPU |
 
 Models पहली बार इस्तेमाल पर अपने-आप download होते हैं (IS-Net/BiRefNet: GitHub, LaMa: Hugging Face) और worker के
 `/models/vividora` volume में रहते हैं। ☁ वाले काम API & Keys की **FAL_KEY** से चलते हैं और 💰 खर्च में गिने जाते हैं।
+
+**✨ Lottie pack** (`tools/build_lottie_pack.py`, हमारा बनाया — free): Subscribe बटन (click के साथ), Like ❤, घंटी, तीर ↓ →,
+✓ हो गया, Confetti, नाम पट्टी (lower-third), Location 📍, Underline, चमक, LIVE, 3-2-1 countdown, हिंदी badge.
+LottieFiles से free animation (.json / .lottie) download करके "अपना Lottie" से upload करें — उसका भी text / रंग बदलता है।
 
 ## बदले / सुधरे हिस्से
 - **AI video (Auto Documentary के AI clips):** default अब **Wan 2.2** (Alibaba, Apache-2.0 open weights) — `fal-ai/wan/v2.2-a14b/image-to-video`,
